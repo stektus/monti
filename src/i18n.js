@@ -14,8 +14,9 @@
 
 import uk from "./locales/uk.js";
 import ru from "./locales/ru.js";
+import hu from "./locales/hu.js";
 
-const DICTS = { uk, ru };
+const DICTS = { uk, ru, hu };
 
 // Shown in the language picker, each in its own language — a person looking
 // for their language does not read the English name of it.
@@ -23,6 +24,7 @@ export const LANGUAGES = [
   { code: "en", label: "English" },
   { code: "uk", label: "Українська" },
   { code: "ru", label: "Русский" },
+  { code: "hu", label: "Magyar" },
 ];
 
 const LANG_KEY = "monti.lang";
