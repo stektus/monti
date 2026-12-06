@@ -360,6 +360,13 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--border);
   color: var(--muted);
   background: var(--surface-2);
+  /* A chip is one label. Let it move to the next line whole rather than
+     break mid-phrase, where the rounded background tears in two and the
+     halves hang outside the box. "Recommended for Google Drive" does that
+     in every language whose words are longer than English's — Russian and
+     Hungarian both, and the longest ones were reported as a glitch. */
+  white-space: nowrap;
+  display: inline-block;
 }
 .chip.state.on {
   color: var(--ok-text);
