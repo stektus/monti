@@ -2,6 +2,26 @@
 
 Notable changes per release. Dates are the release date.
 
+## v0.9.18 — 2026-12-06
+
+- **Hungarian.** Monti speaks Hungarian, contributed by
+  [@sebi972](https://github.com/sebi972) — the first translation to arrive
+  from outside. All 490 phrases, the interface, the settings and the
+  Google-key walkthrough included.
+- **A chip that tore in half.** "Recommended for Google Drive" sits beside
+  "Use my own API key" in the Add-a-cloud dialog, and in any language whose
+  words run longer than English's it broke mid-phrase: the rounded
+  background split in two and the halves hung outside the box. Reported
+  from the Russian interface, and Hungarian did the same. A chip is one
+  label, so it now moves to the next line whole rather than breaking inside.
+- **Two advisories under the hood.** `cookie` and `url` arrive underneath
+  Tauri, and both had fixes inside the same semver range: RUSTSEC-2026-0594
+  (private cookie nonces repeating after a fork) and RUSTSEC-2026-0592
+  (stack overflow in `Url::origin()` on nested `blob:` URLs). Neither is
+  reachable from anything Monti does — it opens no blob URLs and serves no
+  cookies — but the audit had been red since 23 November, and an audit
+  everyone learns to ignore is worse than no audit.
+
 ## v0.9.17 — 2026-11-26
 
 - **OneDrive accounts that could not be connected at all.** Reported from a
