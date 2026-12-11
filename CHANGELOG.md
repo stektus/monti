@@ -2,6 +2,26 @@
 
 Notable changes per release. Dates are the release date.
 
+## v0.9.19 — 2026-12-11
+
+- **A word before the Google key runs out, not after.** An OAuth app left
+  in **Testing** hands out sign-ins that Google kills seven days later to
+  the second: the drive works all week and then stops dead with
+  `invalid_grant`. Monti cannot read an app's publishing status, but it
+  knows when the sign-in happened, and it can see Google trimming the last
+  access token to end with the window. So it now says so while there is
+  still something to do about it — at the sign-in, where publishing the app
+  is one click, and again as the week runs out — and says what to do. A
+  sign-in that outlives the seven days proves the app is published, and
+  that drive is left alone from then on.
+- **A failed mount is written down.** It used to be said on screen and
+  nowhere else: after an auto-mount at startup `monti.log` showed the
+  engine coming up and then silence, with the reason only in rclone's own
+  log, and only until that rotated. Now the log carries it, once per error
+  rather than once per retry.
+- **Three advisories in `serde_json`.** RUSTSEC-2026-0649, -0650 and -0659,
+  all fixed in 1.0.157 inside the same semver range.
+
 ## v0.9.18 — 2026-12-06
 
 - **Hungarian.** Monti speaks Hungarian, contributed by
