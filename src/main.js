@@ -1259,6 +1259,7 @@ async function refreshRemotes(opts = {}) {
     .catch(() => {});
 
   sharedKeyWarning($("shared-key-warning"), remotes);
+  testingKeyWarning($("testing-key-warning"), remotes, own);
   hasOwnGoogleKey = remotes.some((r) => r.type === "drive" && r.hasOwnKey);
 
   for (const { name, type, hasOwnKey: ownKey, mountedReadOnly, wraps } of remotes) {
@@ -2383,6 +2384,57 @@ function sharedKeyWarning(el, remotes) {
       "using it: {names}. Each drive's ⚙ settings has an API key section " +
       "that walks through making your own.",
     { names: names.join(", ") }
+  );
+}
+
+// The other half of "use your own API key", and the half nobody is told
+// about: an OAuth app left in Testing hands out sign-ins that Google kills
+// seven days later to the second, and the drive stops at the first mount
+// after that with "invalid_grant". The cure is one click in the Google
+// console — but only if you hear about it before the week is out.
+//
+// Monti cannot read the app's publishing status. It knows two other things.
+// When the sign-in happened, because it wrote that in its own log. And that
+// Google trims the last access token to end exactly with the window, so a
+// token holding minutes instead of an hour names the deadline outright.
+//
+// Said twice and no more: at the sign-in, when publishing costs one click,
+// and as the week runs out. A sign-in that outlives seven days is proof the
+// app is published — that drive is marked and never warned about again.
+function testingKeyWarning(el, remotes, own) {
+  const WEEK = 7 * 24 * 3600 * 1000;
+  const now = Date.now();
+  let soonest = null;
+  for (const r of remotes) {
+    if (r.type !== "drive" || !r.hasOwnKey) continue;
+    // monti.log writes local time with a space and no zone; Date wants a T.
+    const signedIn = r.signedInAt ? Date.parse(r.signedInAt.replace(" ", "T")) : NaN;
+    // The proof is kept against the sign-in that earned it, so a later
+    // sign-in — a new key, a new app — has to earn it again.
+    const published = prefFor(r.name).keyPublished === r.signedInAt;
+    if (!published && own.has(r.name) && now - signedIn > WEEK + 12 * 3600 * 1000) {
+      setPref(r.name, { keyPublished: r.signedInAt });
+      continue;
+    }
+    if (published) continue;
+    const ends = r.grantEnds ? Date.parse(r.grantEnds) : signedIn + WEEK;
+    if (Number.isNaN(ends) || ends < now) continue;
+    const justSignedIn = now - signedIn < 15 * 60 * 1000;
+    const closing = ends - now < 2 * 24 * 3600 * 1000;
+    if (!r.grantEnds && !justSignedIn && !closing) continue;
+    if (!soonest || ends < soonest.ends) soonest = { name: r.name, ends };
+  }
+  el.classList.toggle("hidden", !soonest);
+  if (!soonest) return;
+  $("testing-key-when").textContent = t(
+    "“{name}”: a Google key that is still in Testing stops working on {date}.",
+    {
+      name: soonest.name,
+      date: new Date(soonest.ends).toLocaleString(getLang(), {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }),
+    }
   );
 }
 

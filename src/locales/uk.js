@@ -702,4 +702,11 @@ export default {
     <a href="https://console.cloud.google.com/auth/audience" class="ext">Опублікуйте
     застосунок</a> один раз (Audience → Publish app), а тоді увійдіть знову —
     і цей вхід триватиме.`,
+  "“{name}”: a Google key that is still in Testing stops working on {date}.":
+    "«{name}»: ключ Google зі статусом Testing перестане працювати — {date}.",
+  "key.testingnote": `Monti не бачить статусу вашого застосунку, а ви бачите:
+    якщо там досі <b>Testing</b>,
+    <a href="https://console.cloud.google.com/auth/audience" class="ext">опублікуйте
+    застосунок</a> (Audience → Publish app) і увійдіть ще раз. Тоді вхід
+    триватиме.`,
 };

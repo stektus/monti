@@ -699,4 +699,11 @@ export default {
     <a href="https://console.cloud.google.com/auth/audience" class="ext">Tegye közzé
     az alkalmazást</a> egyszer (Audience → Publish app), majd jelentkezzen be újra —
     ezután a hozzáférés nem jár le hét nap után.`,
+  "“{name}”: a Google key that is still in Testing stops working on {date}.":
+    "„{name}”: a Testing állapotban lévő Google-kulcs eddig érvényes: {date}.",
+  "key.testingnote": `A Monti nem látja az alkalmazás állapotát, Ön viszont
+    igen: ha még mindig <b>Testing</b>,
+    <a href="https://console.cloud.google.com/auth/audience" class="ext">tegye
+    közzé az alkalmazást</a> (Audience → Publish app), és jelentkezzen be újra.
+    Ezután a bejelentkezés nem jár le.`,
 };

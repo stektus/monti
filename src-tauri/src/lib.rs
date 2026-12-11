@@ -853,18 +853,92 @@ struct RemoteInfo {
     /// A path, never a secret — and without it the card would not say which
     /// cloud is carrying the encrypted copy.
     wraps: Option<String>,
+    /// When this drive was last signed in, straight out of monti.log
+    /// ("2026-12-04 11:23:42", local time). The page counts the days off it.
+    signed_in_at: Option<String>,
+    /// When the sign-in is known to run out, and only when it is known.
+    grant_ends: Option<String>,
+}
+
+/// When each drive was last signed in, keyed by remote name, read out of
+/// monti.log. The log is where the answer already is — which means a drive
+/// signed in long before this version is covered too, with nothing to
+/// migrate. A rotated log simply answers nothing.
+fn last_signins(app: &AppHandle) -> HashMap<String, String> {
+    let Some(path) = app.path().app_data_dir().ok().map(|d| d.join("monti.log")) else {
+        return HashMap::new();
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for line in text.lines() {
+        if !line.is_char_boundary(19) {
+            continue;
+        }
+        let (stamp, rest) = line.split_at(19);
+        let rest = rest.trim_start();
+        let name = rest
+            .strip_prefix("auth flow finished (")
+            .and_then(|r| r.strip_suffix(')'))
+            .or_else(|| {
+                rest.strip_prefix("new sign-in details for ")
+                    .map(|r| r.trim_end_matches(':'))
+            });
+        if let Some(name) = name {
+            out.insert(name.to_string(), stamp.to_string());
+        }
+    }
+    out
+}
+
+/// The moment a sign-in is known to die — when it is known at all.
+///
+/// An access token comes with an hour. Google hands out a shorter one when
+/// the grant behind it ends sooner, which is exactly what happens on the
+/// last day of the seven that a key still in Testing gets: the token is
+/// trimmed to end with the window. So a token holding well under an hour
+/// is not a quirk, it is the end of the sign-in, to the second. Measured
+/// on a real Testing key: 2564 seconds, landing on the consent plus seven
+/// days to the second.
+fn grant_ends(conf: &Value) -> Option<String> {
+    let token: Value = serde_json::from_str(conf.get("token")?.as_str()?).ok()?;
+    let ttl = token.get("expires_in")?.as_i64()?;
+    if !(1..3000).contains(&ttl) {
+        return None;
+    }
+    Some(token.get("expiry")?.as_str()?.to_string())
 }
 
 /// Sanitized view of the config for the UI: names, types and the public
 /// half of the API key. Secrets (client_secret, tokens, passwords) never
 /// reach the webview — the full config/dump stays on the Rust side.
 #[tauri::command]
-async fn list_remotes(state: State<'_, EngineState>) -> Result<Vec<RemoteInfo>, String> {
+async fn list_remotes(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+) -> Result<Vec<RemoteInfo>, String> {
     let (port, pass, live_mounts) = {
         let eng = state.0.lock().unwrap();
         (eng.port, eng.pass.clone(), eng.mounts.clone())
     };
     let dump = rc_raw(port, &pass, "config/dump", &json!({}))?;
+    // The log is only worth reading when some drive runs on the person's
+    // own Google key: that is the only place the seven-day window exists.
+    let own_key_drive = dump.as_object().is_some_and(|obj| {
+        obj.values().any(|conf| {
+            conf.get("type").and_then(Value::as_str) == Some("drive")
+                && conf
+                    .get("client_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| !id.trim().is_empty())
+        })
+    });
+    let signins = if own_key_drive {
+        last_signins(&app)
+    } else {
+        HashMap::new()
+    };
     let mut out: Vec<RemoteInfo> =
         dump.as_object()
             .map(|obj| {
@@ -898,6 +972,8 @@ async fn list_remotes(state: State<'_, EngineState>) -> Result<Vec<RemoteInfo>, 
                                         .unwrap_or("")
                                         .to_string()
                                 }),
+                            signed_in_at: signins.get(name).cloned(),
+                            grant_ends: grant_ends(conf),
                         }
                     })
                     .collect()
@@ -2528,8 +2604,59 @@ async fn list_cloud_dirs(
     Ok(dirs)
 }
 
+/// An error as one line of log: the marker the page reads taken off, the
+/// paragraphs it is written in run together, and a tail too long to be read
+/// in a log cut. The whole of it is in the engine's own log either way.
+fn one_line(err: &str) -> String {
+    let text = err.strip_prefix(engine::SIGNIN_REFUSED).unwrap_or(err);
+    let mut out = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.chars().count() > 300 {
+        out = out.chars().take(300).collect::<String>() + "…";
+    }
+    out
+}
+
+/// Mount a drive, and write down whatever went wrong.
+///
+/// A failed mount used to say its piece on screen and nowhere else: after
+/// an auto-mount at startup the log showed the engine coming up and then
+/// silence, and the reason lived only in rclone's own engine.log, only
+/// until that rotated. Whoever reads a bug report a day later has the
+/// window closed and the screen gone.
+///
+/// The same error repeating is logged once: the retry chain goes on for as
+/// long as the drive stays down, and a quarter-hour drumbeat of identical
+/// lines records nothing. A different error, or the next failure after a
+/// mount worked, is new and is written.
 #[tauri::command]
 async fn mount_remote(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+    name: String,
+    mount_point: Option<String>,
+    vfs: Option<Value>,
+    excludes: Option<Vec<String>>,
+) -> Result<String, String> {
+    static LAST_FAILURE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+    let out =
+        mount_remote_inner(app.clone(), state, name.clone(), mount_point, vfs, excludes).await;
+    let mut guard = LAST_FAILURE.lock().unwrap();
+    let seen = guard.get_or_insert_with(HashMap::new);
+    match &out {
+        Ok(_) => {
+            seen.remove(&name);
+        }
+        Err(e) => {
+            if seen.get(&name) != Some(e) {
+                seen.insert(name.clone(), e.clone());
+                log_line(&app, &format!("mount of {name} failed: {}", one_line(e)));
+            }
+        }
+    }
+    out
+}
+
+async fn mount_remote_inner(
     app: AppHandle,
     state: State<'_, EngineState>,
     name: String,
@@ -4265,6 +4392,47 @@ mod tests {
         .expect_err("an encrypted drive's password must not be replaceable");
         assert!(refused.contains("encrypted"), "{refused}");
         assert!(public_params("crypt").is_empty());
+    }
+
+    /// Taken off a real Google key left in Testing. The sign-in was made on
+    /// 04.12.2026 at 11:23:42; a week later, at 10:40:56, Google answered a
+    /// refresh with 2564 seconds instead of the usual hour — just enough to
+    /// reach 11:23:40, seven days to the second after the consent. The next
+    /// refresh was refused with invalid_grant and the drive stopped.
+    ///
+    /// That short token is the one honest warning there is, so it must be
+    /// read as a deadline — and an ordinary hour must not be.
+    #[test]
+    fn a_trimmed_access_token_gives_away_the_end_of_the_sign_in() {
+        let conf = |ttl: &str, expiry: &str| {
+            json!({
+                "type": "drive",
+                "token": format!(
+                    r#"{{"access_token":"x","token_type":"Bearer","refresh_token":"y",
+                        "expiry":"{expiry}","expires_in":{ttl}}}"#
+                ),
+            })
+        };
+        assert_eq!(
+            grant_ends(&conf("2564", "2026-12-11T11:23:40.347599655+02:00")).as_deref(),
+            Some("2026-12-11T11:23:40.347599655+02:00"),
+            "a token cut short ends with the window the whole sign-in has"
+        );
+        assert_eq!(
+            grant_ends(&conf("3599", "2026-12-11T12:23:40+02:00")),
+            None,
+            "an ordinary hour says nothing about the sign-in behind it"
+        );
+        assert_eq!(
+            grant_ends(&conf("0", "2026-12-11T11:23:40+02:00")),
+            None,
+            "nor does a token that is already dead"
+        );
+        assert_eq!(
+            grant_ends(&json!({ "type": "sftp", "user": "someone" })),
+            None,
+            "a drive with no token at all has no deadline to report"
+        );
     }
 
     /// The list a real personal OneDrive returned on 19.11.2026: five

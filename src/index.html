@@ -85,6 +85,15 @@
           </div>
           <p class="error hidden" id="disk-warning" role="status"></p>
           <p class="notice hidden" id="shared-key-warning" role="status"></p>
+          <p class="notice hidden" id="testing-key-warning" role="status">
+            <span id="testing-key-when"></span>
+            <span data-i18n="key.testingnote">
+              Monti cannot see your app's status, but you can: if Google still
+              says <b>Testing</b>, <a href="https://console.cloud.google.com/auth/audience"
+              class="ext">publish the app</a> (Audience → Publish app) and sign
+              in again. Then the sign-in lasts.
+            </span>
+          </p>
           <div id="remotes-list" class="grid"></div>
           <div class="empty hidden" id="locked-hint">
             <div class="empty-cloud">
