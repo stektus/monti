@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Monti — Privacy</title>
+<meta name="description" content="Monti runs on your computer and sends nothing anywhere. What that means for the data your cloud account holds." />
+<link rel="stylesheet" href="app.css" />
+<style>
+  body { font-size: 16px; }
+  .page { max-width: 720px; margin: 0 auto; padding: 48px 20px 96px; }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.1; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: clamp(19px, 3vw, 23px); margin: 40px 0 10px; letter-spacing: -0.01em; }
+  p, li { color: var(--text); line-height: 1.6; }
+  .muted { color: var(--muted); }
+  ul { padding-left: 22px; }
+  li { margin: 6px 0; }
+  .back { display: inline-block; margin-bottom: 28px; }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <a class="back" href="./">← Monti</a>
+
+  <h1>Privacy</h1>
+  <p class="muted">Last updated 13 December 2026.</p>
+
+  <p>Monti is a desktop program that runs on your own computer. There is no
+  Monti server, no account to create and nothing to sign up for. We do not
+  receive your files, your credentials or any record of what you do with
+  them, because none of it is sent to us.</p>
+
+  <h2>What Monti collects</h2>
+  <p>Nothing. Monti has no analytics, no telemetry, no crash reporting and no
+  update ping. It makes network connections to exactly two kinds of place:
+  the cloud storage providers you connect yourself, and GitHub, to download
+  the rclone engine the first time you run it.</p>
+
+  <h2>Where your credentials live</h2>
+  <p>When you connect a cloud, that provider's own sign-in page issues an
+  access token to rclone running on your machine. The token is written to
+  rclone's configuration file in your home directory
+  (<code>~/.config/rclone/rclone.conf</code>, or the path you chose) and is
+  used only to talk to that provider from your machine. You can put a
+  password on that file from inside Monti, and rclone will encrypt it.</p>
+
+  <h2>Where your files go</h2>
+  <p>Between your computer and your provider, directly. Files you open from a
+  mounted drive are cached on your own disk so applications can work with
+  them; Monti shows how much space that cache uses and can clear it.</p>
+
+  <h2>Google user data</h2>
+  <p>Monti's use of information received from Google APIs adheres to the
+  <a class="ext" href="https://developers.google.com/terms/api-services-user-data-policy">Google
+  API Services User Data Policy</a>, including the Limited Use requirements.
+  Monti asks for access to Google Drive for one purpose: to list, read and
+  write the files in the drive you chose to mount or sync, on your machine,
+  at your request. That data is never transferred anywhere else, never used
+  for advertising, and never read by a human.</p>
+
+  <h2>Logs</h2>
+  <p>Monti keeps a plain-text log of its own actions — drives mounted,
+  engine started, errors — in
+  <code>~/.local/share/io.github.stektus.monti/monti.log</code> on your
+  machine. It stays there. The "problem report" button gathers that log for
+  you to read and paste into a bug report; it strips tokens and passwords
+  out, writes your home directory as <code>~</code>, and sends nothing by
+  itself.</p>
+
+  <h2>Taking access away</h2>
+  <ul>
+    <li>Remove the drive in Monti: its entry, including the token, is deleted
+      from the rclone configuration.</li>
+    <li>Revoke Monti's access at your provider — for Google, at
+      <a class="ext" href="https://myaccount.google.com/permissions">Third-party
+      apps with account access</a>.</li>
+    <li>Uninstalling removes the program; the README says exactly which
+      folders are left behind and how to delete them.</li>
+  </ul>
+
+  <h2>Changes</h2>
+  <p>If this page ever changes, the change will be in the project's git
+  history like everything else.</p>
+
+  <h2>Contact</h2>
+  <p>Open an issue at
+  <a class="ext" href="https://github.com/stektus/monti/issues">github.com/stektus/monti/issues</a>.
+  For something that should not be public, the project's
+  <a class="ext" href="https://github.com/stektus/monti/security/policy">security
+  policy</a> has a private channel.</p>
+
+  <footer>
+    <a href="https://github.com/stektus/monti">github.com/stektus/monti</a>
+    · MIT · Monti is a window; rclone does the work.
+  </footer>
+</div>
+</body>
+</html>
