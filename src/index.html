@@ -765,6 +765,16 @@
           <input type="checkbox" id="remote-automount" />
           <span>Mount automatically when Monti starts</span>
         </label>
+
+        <!-- Hidden where there is no systemd user session to ask (a Flatpak
+             sandbox, a container, a distribution without systemd). -->
+        <div class="cache-row hidden" id="remote-boot-row">
+          <div>
+            <div class="setting-name">Mount at login, without Monti</div>
+            <div class="muted" id="remote-boot-status">—</div>
+          </div>
+          <button class="btn" type="button" id="remote-boot-toggle">Turn on</button>
+        </div>
         <label class="check-row">
           <input type="checkbox" id="remote-readonly" />
           <span>Read-only <span class="muted">(protect files from changes)</span></span>

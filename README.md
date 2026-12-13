@@ -101,6 +101,11 @@ a way to use it without becoming an rclone expert. That is Monti.
   before you undock or suspend.
 - **Start on login means the drives, not the window.** Monti comes up in the
   background; open it from the tray, or by starting it again.
+- **Or a drive that needs no app at all.** *Mount at login, without Monti* in a
+  drive's settings writes a systemd user service for that one drive — the same
+  folder, cache limit and hidden folders Monti would use. The drive is there
+  after a reboot whether or not anything starts it, and systemd puts the mount
+  back if it dies. Turning it off stops the service and deletes the file.
 
 ## Screenshots
 
@@ -341,7 +346,14 @@ the app still works — closing the window simply quits instead of hiding.
 **A drive shows "mounted · system".** Something outside Monti mounted it — a
 systemd unit or a manual `rclone mount`. Monti will not mount it a second time,
 because two caches over one remote can corrupt files. Use that folder as it is,
-or unmount it from the card and let Monti take over.
+or unmount it from the card and let Monti take over. A drive Monti set up to
+mount at login says "mounted · at login" instead, and its switch is in the
+drive's settings.
+
+**A drive shows "not mounted · service".** Its *mount at login* service is on
+but nothing is mounted — usually the provider refused the sign-in or the folder
+was not empty. The reason is in the journal:
+`journalctl --user -u monti-<drive>.service`.
 
 **"is mounted at … — unmount it first".** Removing a drive or clearing its cache
 needs the mount gone first, so rclone is not reading files while they disappear.

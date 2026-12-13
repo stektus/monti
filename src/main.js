@@ -891,6 +891,14 @@ async function healthTick() {
 // ---------- activity indicator ----------
 
 let ownMounts = new Map(); // remote name -> mount point, kept fresh by refreshRemotes
+// Mounted by something that is not this Monti — a service, another
+// instance, a terminal. Kept beside the above because the two together are
+// what "is this drive mounted at all" means.
+let extMounts = new Map();
+// Drives that have a "mount at login" service of ours, each with the name
+// of its unit. The card needs it to tell a mount Monti arranged from one
+// somebody made by hand, and to say where to read why one is not running.
+let bootDrives = new Map();
 // Names already in the config, so the Add dialog can say "that one is taken"
 // while it is being typed rather than after the whole form is filled in.
 let takenNames = new Set();
@@ -1182,11 +1190,12 @@ function askConfigPassword(wrongAlready) {
 // ---------- drives ----------
 
 async function fetchState() {
-  const [remotes, mounts, sysMounts, recorded] = await Promise.all([
+  const [remotes, mounts, sysMounts, recorded, bootList] = await Promise.all([
     invoke("list_remotes"),
     rc("mount/listmounts"),
     invoke("list_system_mounts"),
     invoke("own_mounts"),
+    invoke("boot_drives").catch(() => ({})),
   ]);
   // What is mounted right now comes from the engine; what each mount is
   // called comes from Monti's own record of making it. rclone answers with
@@ -1207,7 +1216,7 @@ async function fetchState() {
       external.set(m.remote, m.mountPoint);
     }
   }
-  return { remotes, own, external };
+  return { remotes, own, external, boot: new Map(Object.entries(bootList)) };
 }
 
 // The tray's words. They are counted and translated here rather than in
@@ -1270,8 +1279,10 @@ async function refreshRemotes(opts = {}) {
       .catch(() => {});
     syncOnStart().catch(() => {});
   }
-  const { remotes, own, external } = snapshot;
+  const { remotes, own, external, boot } = snapshot;
   ownMounts = own;
+  extMounts = external;
+  bootDrives = boot;
   takenNames = new Set(remotes.map((r) => r.name));
   // The tray is drawn from the same state, so it never disagrees with the
   // window about what is mounted.
@@ -1319,9 +1330,11 @@ async function refreshRemotes(opts = {}) {
     // Everything the card shows. If none of it moved there is nothing to
     // redraw — the language belongs in here too, because a card reused
     // across a language change would keep the old words.
+    const bootUnit = boot.get(name);
     const sig = JSON.stringify([
       type, !!ownKey, wraps || null, readOnly, point,
       ownPoint ? "own" : extPoint ? "ext" : "off",
+      bootUnit || false,
       getLang(),
     ]);
     const had = cardCache.get(name);
@@ -1347,8 +1360,12 @@ async function refreshRemotes(opts = {}) {
             ? `<span class="chip state on">${t("mounted")}</span>` +
               `<span class="chip state sync hidden" title="${t("Uploading changes to the cloud")}">⇅ ${t("syncing")}</span>`
             : extPoint
-              ? `<span class="chip state ext" title="${t("Mounted outside Monti (e.g. a systemd service).")}">${t("mounted · system")}</span>`
-              : `<span class="chip state">${t("not mounted")}</span>`
+              ? bootUnit
+                ? `<span class="chip state ext" title="${t("Mounted by the service Monti set up to mount it at login.")}">${t("mounted · at login")}</span>`
+                : `<span class="chip state ext" title="${t("Mounted outside Monti (e.g. a systemd service).")}">${t("mounted · system")}</span>`
+              : bootUnit
+                ? `<span class="chip state warn" title="${t("The service that mounts this drive at login is not running. See: journalctl --user -u {unit}", { unit: bootUnit })}">${t("not mounted · service")}</span>`
+                : `<span class="chip state">${t("not mounted")}</span>`
         }
       </div>
       <div class="remote-tags">
@@ -1452,13 +1469,17 @@ async function refreshRemotes(opts = {}) {
         makeBtn(t("Unmount"), "", async () => {
           const { ok } = await ask({
             title: t('Unmount "{name}"?', { name }),
-            text: t(
-              "This drive was mounted outside Monti — by a systemd service or " +
-                "a manual rclone mount."
-            ),
+            text: bootUnit
+              ? t("This drive is mounted by the service Monti set up to mount it at login.")
+              : t(
+                  "This drive was mounted outside Monti — by a systemd service or " +
+                    "a manual rclone mount."
+                ),
             points: [
               t("Close any app still using files there first."),
-              t("A service that manages this mount may bring it back, or may need to be disabled separately."),
+              bootUnit
+                ? t("The service stays on: the drive comes back at the next login. Turn it off in this drive's settings to stop that.")
+                : t("A service that manages this mount may bring it back, or may need to be disabled separately."),
             ],
             warn: t("Unsaved changes in files that are still open would be lost."),
             okLabel: t("Unmount"),
@@ -2301,6 +2322,8 @@ let dialogExcludes = [];
 async function openRemoteDialog(name) {
   dialogRemote = name;
   showError("");
+  dialogBoot = null;
+  $("remote-boot-row").classList.add("hidden");
   const pref = prefFor(name);
   dialogExcludes = excludesFor(name);
   $("remote-folders-status").textContent = foldersSummary(dialogExcludes);
@@ -2372,6 +2395,7 @@ async function openRemoteDialog(name) {
     })
     .catch(() => {});
   refreshDialogCache(name);
+  refreshDialogBoot(name);
 
   $("remote-dialog").showModal();
 }
@@ -2585,6 +2609,133 @@ async function refreshDialogCache(name) {
   btn.title = mounted
     ? t("Unmount the drive first — rclone is using these files right now")
     : t("Delete the downloaded copies kept on this computer");
+}
+
+// ---------- "mount at login": the drive's own systemd service ----------
+
+// What the backend last said about this drive's service, so the button
+// knows which way it is pointing.
+let dialogBoot = null;
+
+async function refreshDialogBoot(name) {
+  const row = $("remote-boot-row");
+  const label = $("remote-boot-status");
+  const btn = $("remote-boot-toggle");
+  const status = await invoke("boot_status", { name }).catch(() => null);
+  // The dialog may have moved on to another drive while this was in flight.
+  if (dialogRemote !== name) return;
+  dialogBoot = status;
+  // No systemd user session, no offer: a Flatpak sandbox or a container
+  // cannot have one, and a switch that always fails is worse than none.
+  row.classList.toggle("hidden", !status?.supported);
+  if (!status?.supported) return;
+
+  const unit = status.unitName;
+  btn.disabled = false;
+  if (status.foreign) {
+    label.textContent = t(
+      "A service called {unit} is already here, and Monti did not write it. " +
+        "Monti will not touch it.",
+      { unit }
+    );
+    btn.textContent = t("Turn on");
+    btn.disabled = true;
+  } else if (status.installed) {
+    label.textContent = status.active
+      ? t("On — {unit} mounts this drive at login.", { unit })
+      : t("On — {unit} mounts this drive at login, but it is not mounted now.", { unit });
+    btn.textContent = t("Turn off");
+  } else {
+    label.textContent = t(
+      "Off — the drive is mounted by Monti, so it needs Monti to be running."
+    );
+    btn.textContent = t("Turn on");
+  }
+  // Two answers to one question. While the service is on, Monti's own
+  // auto-mount would race it and lose: the drive is already mounted by
+  // then, and mounting it twice is refused on purpose.
+  const auto = $("remote-automount");
+  auto.disabled = status.installed;
+  auto.parentElement.title = status.installed
+    ? t("The service mounts this drive at login — Monti does not need to.")
+    : "";
+  if (status.installed) auto.checked = false;
+}
+
+// Hand the drive to systemd. It must not be mounted when the service
+// starts, so a mounted drive is unmounted first and the dialog says so
+// before anything happens.
+async function turnOnBootUnit(name) {
+  const mountedHere = ownMounts.get(name);
+  const mountedElsewhere = extMounts.get(name);
+  const unit = dialogBoot?.unitName || `monti-${name}.service`;
+  const { ok } = await ask({
+    title: t('Mount "{name}" at login?', { name }),
+    text: t("Monti writes the systemd service {unit} and starts it now.", { unit }),
+    points: [
+      t("The drive is mounted when you log in, whether or not Monti starts."),
+      t("If the mount stops, systemd puts it back."),
+      t("It uses the same folder, cache limit and hidden folders as Monti does."),
+      t("Turning this off stops the service and deletes the file."),
+    ],
+    warn: mountedHere
+      ? t("The drive is unmounted first and mounted again by the service. Files open from it will be interrupted.")
+      : mountedElsewhere
+        ? t("Something else has this drive mounted already. Unmount it first.")
+        : null,
+    okLabel: t("Turn on"),
+  });
+  if (!ok) return;
+  if (mountedElsewhere && !mountedHere) {
+    showError(t("Unmount this drive first — it is mounted outside Monti."));
+    return;
+  }
+  const btn = $("remote-boot-toggle");
+  btn.disabled = true;
+  try {
+    if (mountedHere) {
+      // Force: the question about unsaved uploads was just asked above, in
+      // the words that matter here — the service remounts the drive within
+      // seconds and the writeback queue survives in the cache either way.
+      await invoke("unmount_remote", { mountPoint: mountedHere, force: true });
+    }
+    await invoke("install_boot_unit", {
+      name,
+      mountPoint: prefFor(name).mountPoint || null,
+      vfs: vfsOptFor(name),
+      excludes: excludesFor(name),
+    });
+    setPref(name, { automount: false });
+    say(t("{name} will be mounted at login", { name }));
+  } finally {
+    btn.disabled = false;
+  }
+  await refreshDialogBoot(name);
+  await refreshRemotes();
+}
+
+async function turnOffBootUnit(name) {
+  const unit = dialogBoot?.unitName || `monti-${name}.service`;
+  const { ok } = await ask({
+    title: t('Stop mounting "{name}" at login?', { name }),
+    text: t("The service {unit} is stopped and its file deleted.", { unit }),
+    points: [
+      t("The drive is unmounted now."),
+      t("Mount it from its card, or tick “Mount automatically” to have Monti do it."),
+    ],
+    okLabel: t("Turn off"),
+    danger: true,
+  });
+  if (!ok) return;
+  const btn = $("remote-boot-toggle");
+  btn.disabled = true;
+  try {
+    await invoke("remove_boot_unit", { name });
+  } finally {
+    btn.disabled = false;
+  }
+  await refreshDialogBoot(name);
+  await refreshRemotes();
 }
 
 // ---------- views ----------
@@ -3947,6 +4098,20 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  $("remote-boot-toggle").addEventListener("click", async () => {
+    if (!dialogRemote || !dialogBoot) return;
+    const name = dialogRemote;
+    showError("");
+    try {
+      if (dialogBoot.installed) await turnOffBootUnit(name);
+      else await turnOnBootUnit(name);
+    } catch (e) {
+      // Whatever systemd said, said where the question was asked.
+      showError(String(e));
+      await refreshDialogBoot(name);
+    }
+  });
+
   $("remote-cache-clear").addEventListener("click", async () => {
     if (!dialogRemote) return;
     const name = dialogRemote;
@@ -4043,6 +4208,24 @@ window.addEventListener("DOMContentLoaded", () => {
         maxAge: maxAge || null,
       },
     });
+
+    // A drive that mounts itself at login carries these options in its
+    // service file as well. Letting that file fall behind is how a drive
+    // ends up behaving one way today and another way after a reboot — the
+    // worst kind of bug to report, because nothing visible changed.
+    if (dialogBoot?.installed) {
+      try {
+        await invoke("refresh_boot_unit", {
+          name,
+          mountPoint: mountPoint || null,
+          vfs: vfsOptFor(name),
+          excludes: excludesFor(name),
+        });
+      } catch (e) {
+        showError(String(e));
+        return; // the settings are saved; the service is not, and that shows
+      }
+    }
 
     const newId = $("remote-client-id").value.trim();
     const newSecret = $("remote-client-secret").value.trim();

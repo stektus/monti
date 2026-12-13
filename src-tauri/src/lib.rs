@@ -4,6 +4,7 @@
 // see engine.rs) and proxies JSON-RPC calls to it. The frontend never
 // talks to rclone directly and never sees the RC credentials.
 
+mod boot;
 mod config_lock;
 mod engine;
 mod places;
@@ -2048,6 +2049,20 @@ async fn delete_remote(
         }
     }
     let _ = fs::remove_dir(&clouddrives); // gone too once the last drive leaves
+                                          // A "mount at login" service for a drive that no longer exists is a
+                                          // failure at every login from now on, and nothing on screen would ever
+                                          // mention it again — the card it belonged to is gone.
+    if let Ok(status) = boot_status_of(&app, &name) {
+        if status.installed {
+            let _ = systemctl(&["disable", "--now", &status.unit_name]);
+            let _ = fs::remove_file(&status.path);
+            let _ = systemctl(&["daemon-reload"]);
+            log_line(
+                &app,
+                &format!("removed {} with the drive", status.unit_name),
+            );
+        }
+    }
     log_line(&app, &format!("deleted remote {name}"));
     Ok(())
 }
@@ -2762,6 +2777,41 @@ fn one_line(err: &str) -> String {
     out
 }
 
+/// Which folder a drive is mounted in, from what the person typed in the
+/// settings dialog — and from nothing at all, which is the usual case.
+///
+/// Shared with the "mount at login" service, which has to arrive at exactly
+/// the same folder: a unit that mounts the drive somewhere else is a second
+/// copy of the drive in a place nobody looks.
+fn resolve_mount_point(
+    app: &AppHandle,
+    name: &str,
+    custom: Option<String>,
+) -> Result<PathBuf, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let custom = custom
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let Some(custom) = custom else {
+        return Ok(home.join("CloudDrives").join(name));
+    };
+    // A bare name has exactly one sensible reading here — a folder beside
+    // the other drives — and somebody who typed "GoogleDrive" into a box
+    // labelled "Mount folder" meant that. Refusing it taught nobody
+    // anything: the refusal arrived days later, at an auto-mount, nowhere
+    // near the box.
+    let plain_name = !custom.contains('/') && custom != "." && custom != "..";
+    let path = match custom.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if plain_name => home.join("CloudDrives").join(&custom),
+        None => PathBuf::from(custom),
+    };
+    if !path.is_absolute() {
+        return Err("mount folder must be an absolute path (or start with ~/)".into());
+    }
+    Ok(path)
+}
+
 /// Mount a drive, and write down whatever went wrong.
 ///
 /// A failed mount used to say its piece on screen and nowhere else: after
@@ -2860,30 +2910,7 @@ async fn mount_remote_inner(
             existing.mount_point
         ));
     }
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let mount_point = match mount_point
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-    {
-        Some(custom) => {
-            // A bare name has exactly one sensible reading here — a folder
-            // beside the other drives — and somebody who typed "GoogleDrive"
-            // into a box labelled "Mount folder" meant that. Refusing it
-            // taught nobody anything: the refusal arrived days later, at an
-            // auto-mount, nowhere near the box.
-            let plain_name = !custom.contains('/') && custom != "." && custom != "..";
-            let path = match custom.strip_prefix("~/") {
-                Some(rest) => home.join(rest),
-                None if plain_name => home.join("CloudDrives").join(&custom),
-                None => PathBuf::from(custom),
-            };
-            if !path.is_absolute() {
-                return Err("mount folder must be an absolute path (or start with ~/)".into());
-            }
-            path
-        }
-        None => home.join("CloudDrives").join(&name),
-    };
+    let mount_point = resolve_mount_point(&app, &name, mount_point)?;
     let created_dir = !mount_point.exists();
     fs::create_dir_all(&mount_point).map_err(|e| e.to_string())?;
     // If anything below fails, don't leave behind an empty folder we
@@ -3082,6 +3109,357 @@ async fn unmount_external(mount_point: String) -> Result<(), String> {
         }
     }
     Err("fusermount not found".into())
+}
+
+// ---------- mount at login (a systemd user service per drive) ----------
+
+/// Where a helper the unit needs actually lives. Looked up now rather than
+/// written as a guess: Debian and Arch disagree about `/bin` against
+/// `/usr/bin`, and a unit file is read long after it is written.
+fn tool_path(names: &[&str]) -> Option<PathBuf> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let dirs = path
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .chain(["/usr/bin", "/bin"].map(PathBuf::from));
+    for dir in dirs {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Run one `systemctl --user …`, giving back (success, stdout, stderr).
+fn systemctl(args: &[&str]) -> Result<(bool, String, String), String> {
+    let out = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .output()
+        .map_err(|e| format!("systemctl could not be run: {e}"))?;
+    Ok((
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).trim().to_string(),
+        String::from_utf8_lossy(&out.stderr).trim().to_string(),
+    ))
+}
+
+/// Whether this machine has a systemd user manager to talk to at all.
+///
+/// Not every Monti runs on one: a Flatpak sandbox has no systemctl, and a
+/// container or a non-systemd distribution has no user bus. The switch is
+/// hidden there rather than offered and then failing — `is-system-running`
+/// answers a word on a working bus and complains on a missing one, and the
+/// exit code is non-zero in both cases (a degraded system is still a
+/// system), so the word is what gets read.
+fn user_systemd_ready() -> bool {
+    let Ok((_, state, _)) = systemctl(&["is-system-running"]) else {
+        return false;
+    };
+    matches!(
+        state.as_str(),
+        "running" | "degraded" | "starting" | "initializing" | "maintenance" | "stopping"
+    )
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct BootStatus {
+    /// Whether a systemd user service is possible on this machine.
+    supported: bool,
+    unit_name: String,
+    path: String,
+    /// A unit of ours is on disk.
+    installed: bool,
+    /// A unit with our name is on disk that Monti did not write.
+    foreign: bool,
+    /// systemd will start it at login.
+    enabled: bool,
+    /// It is running right now.
+    active: bool,
+}
+
+/// The unit's name and full path for one drive.
+fn unit_file_for(app: &AppHandle, name: &str) -> Result<(String, PathBuf), String> {
+    // The name becomes a file name. rclone itself forbids a slash in a
+    // remote name; refuse the rest of what could walk out of the directory.
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.starts_with('.') {
+        return Err(format!("invalid remote name: {name:?}"));
+    }
+    let config = app.path().config_dir().map_err(|e| e.to_string())?;
+    let unit = boot::unit_name(name);
+    let path = boot::unit_dir(&config).join(&unit);
+    Ok((unit, path))
+}
+
+fn boot_status_of(app: &AppHandle, name: &str) -> Result<BootStatus, String> {
+    let (unit, path) = unit_file_for(app, name)?;
+    let text = fs::read_to_string(&path).ok();
+    let ours = text.as_deref().map(boot::is_ours);
+    let supported = user_systemd_ready();
+    let ask = |what: &str| {
+        supported
+            .then(|| systemctl(&[what, &unit]).ok())
+            .flatten()
+            .map(|(_, stdout, _)| stdout)
+            .unwrap_or_default()
+    };
+    Ok(BootStatus {
+        supported,
+        installed: ours == Some(true),
+        foreign: ours == Some(false),
+        enabled: ask("is-enabled") == "enabled",
+        active: ask("is-active") == "active",
+        unit_name: unit,
+        path: path.display().to_string(),
+    })
+}
+
+#[tauri::command(async)]
+fn boot_status(app: AppHandle, name: String) -> Result<BootStatus, String> {
+    boot_status_of(&app, &name)
+}
+
+/// The drives that have a unit of ours, each with the name of its unit —
+/// for the cards, where a drive mounted by its own service looks exactly
+/// like one somebody mounted by hand, and those two deserve different
+/// words. The unit's name travels with it because the one useful thing to
+/// say about a service that is not running is where to read why.
+#[tauri::command(async)]
+fn boot_drives(app: AppHandle) -> HashMap<String, String> {
+    let Ok(config) = app.path().config_dir() else {
+        return HashMap::new();
+    };
+    let Ok(entries) = fs::read_dir(boot::unit_dir(&config)) else {
+        return HashMap::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(boot::UNIT_PREFIX)
+        })
+        .filter_map(|e| {
+            let unit = e.file_name().to_string_lossy().into_owned();
+            let text = fs::read_to_string(e.path()).ok()?;
+            boot::is_ours(&text)
+                .then(|| boot::drive_of(&text))
+                .flatten()
+                .map(|drive| (drive, unit))
+        })
+        .collect()
+}
+
+/// Everything the unit needs to say, gathered from the same places an
+/// ordinary mount gets it from.
+async fn boot_spec(
+    app: &AppHandle,
+    state: &State<'_, EngineState>,
+    name: &str,
+    mount_point: Option<String>,
+    vfs: Option<Value>,
+    excludes: Option<Vec<String>>,
+) -> Result<boot::Spec, String> {
+    let fs_name = fs_name_of(name)?;
+    let rclone = find_rclone(app).ok_or("rclone was not found on this computer")?;
+    let config =
+        config_lock::config_file(&rclone).ok_or("rclone did not say where its config file is")?;
+    // A unit cannot answer a password prompt, and rclone would sit there
+    // waiting for one until systemd gave up. Better to say so than to leave
+    // a service that fails at every login.
+    if config_lock::is_encrypted(&config) {
+        return Err(
+            "Your rclone config is password-protected, so a service cannot open it at login. \
+             Take the password off the config, or mount this drive from Monti."
+                .into(),
+        );
+    }
+    let cache_dir = app
+        .path()
+        .cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("rclone");
+    let point = resolve_mount_point(app, name, mount_point)?;
+    // The live mount is the best source of truth when there is one: it
+    // carries the options this drive is actually mounted with. Otherwise
+    // the options are built exactly as a mount would build them.
+    let (port, pass, live) = {
+        let eng = state.0.lock().unwrap();
+        (
+            eng.port,
+            eng.pass.clone(),
+            eng.mounts.get(&fs_name).cloned(),
+        )
+    };
+    let (vfs_opt, excludes) = match live {
+        Some(entry) => (entry.vfs_opt, entry.excludes),
+        None => {
+            let polls = remote_reports_changes(port, &pass, &fs_name);
+            (
+                build_vfs_opt(app, vfs.as_ref(), polls),
+                excludes.unwrap_or_default(),
+            )
+        }
+    };
+    Ok(boot::Spec {
+        drive: name.to_string(),
+        fs: fs_name,
+        mount_point: point.display().to_string(),
+        rclone,
+        config,
+        cache_dir,
+        vfs_opt,
+        excludes,
+        fusermount: tool_path(&["fusermount3", "fusermount"]),
+        mkdir: tool_path(&["mkdir"]),
+        app_version: app.package_info().version.to_string(),
+    })
+}
+
+/// Write the unit, switch it on, and mount the drive through it.
+///
+/// The drive must not be mounted when this runs: two VFS caches over one
+/// remote can corrupt files, which is why mounting is refused in the same
+/// case. The window unmounts first and says so.
+#[tauri::command]
+async fn install_boot_unit(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+    name: String,
+    mount_point: Option<String>,
+    vfs: Option<Value>,
+    excludes: Option<Vec<String>>,
+) -> Result<BootStatus, String> {
+    let status = boot_status_of(&app, &name)?;
+    if !status.supported {
+        return Err(
+            "This computer has no systemd user session, so Monti cannot add a service.".into(),
+        );
+    }
+    if status.foreign {
+        return Err(format!(
+            "There is already a service called {} that Monti did not write. \
+             Remove or rename it first.",
+            status.unit_name
+        ));
+    }
+    if let Some(m) = read_proc_mounts().into_iter().find(|m| m.remote == name) {
+        return Err(format!(
+            "\"{name}\" is mounted at {} — unmount it before handing it to a service.",
+            m.mount_point
+        ));
+    }
+    let spec = boot_spec(&app, &state, &name, mount_point, vfs, excludes).await?;
+    // The same two conditions an ordinary mount has: the folder exists, and
+    // FUSE has nothing to mount over. Said here, where the person is
+    // looking, instead of in a journal they would have to go and find.
+    let point = PathBuf::from(&spec.mount_point);
+    fs::create_dir_all(&point).map_err(|e| e.to_string())?;
+    if fs::read_dir(&point)
+        .map_err(|e| e.to_string())?
+        .next()
+        .is_some()
+    {
+        return Err(format!(
+            "mount folder {} is not empty — pick an empty folder",
+            point.display()
+        ));
+    }
+    let path = PathBuf::from(&status.path);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, boot::unit_text(&spec)).map_err(|e| e.to_string())?;
+    let (ok, _, err) = systemctl(&["daemon-reload"])?;
+    if !ok {
+        let _ = fs::remove_file(&path);
+        return Err(one_line(&err));
+    }
+    let (ok, _, err) = systemctl(&["enable", "--now", &status.unit_name])?;
+    if !ok {
+        // Leave nothing half-done: a unit that could not start is a unit
+        // nobody asked for.
+        let _ = systemctl(&["disable", &status.unit_name]);
+        let _ = fs::remove_file(&path);
+        let _ = systemctl(&["daemon-reload"]);
+        return Err(format!(
+            "{} (see: journalctl --user -u {})",
+            one_line(&err),
+            status.unit_name
+        ));
+    }
+    log_line(
+        &app,
+        &format!(
+            "{name} now mounts at login through {} (at {})",
+            status.unit_name, spec.mount_point
+        ),
+    );
+    boot_status_of(&app, &name)
+}
+
+/// Keep an installed unit in step with the drive's settings.
+///
+/// Called when the settings dialog is saved. The file is rewritten and
+/// nothing is restarted: the dialog promises that cache and folder changes
+/// apply on the next mount, and quietly unmounting a drive somebody is
+/// using would be a worse surprise than a flag that waits.
+#[tauri::command]
+async fn refresh_boot_unit(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+    name: String,
+    mount_point: Option<String>,
+    vfs: Option<Value>,
+    excludes: Option<Vec<String>>,
+) -> Result<(), String> {
+    let status = boot_status_of(&app, &name)?;
+    if !status.installed {
+        return Ok(());
+    }
+    let spec = boot_spec(&app, &state, &name, mount_point, vfs, excludes).await?;
+    fs::write(&status.path, boot::unit_text(&spec)).map_err(|e| e.to_string())?;
+    let _ = systemctl(&["daemon-reload"]);
+    Ok(())
+}
+
+/// Switch it off again: stop the service, forget it, delete the file.
+#[tauri::command(async)]
+fn remove_boot_unit(app: AppHandle, name: String) -> Result<(), String> {
+    let status = boot_status_of(&app, &name)?;
+    if status.foreign {
+        return Err(format!(
+            "{} was not written by Monti — remove it yourself.",
+            status.unit_name
+        ));
+    }
+    if !status.installed {
+        return Ok(());
+    }
+    let (ok, _, err) = systemctl(&["disable", "--now", &status.unit_name])?;
+    // A unit that was never enabled, or one systemd has already forgotten,
+    // is not an error worth stopping for — the file still has to go.
+    if !ok && !err.is_empty() {
+        log_line(
+            &app,
+            &format!("stopping {}: {}", status.unit_name, one_line(&err)),
+        );
+    }
+    fs::remove_file(&status.path).map_err(|e| e.to_string())?;
+    let _ = systemctl(&["daemon-reload"]);
+    log_line(
+        &app,
+        &format!(
+            "{name} no longer mounts at login ({} removed)",
+            status.unit_name
+        ),
+    );
+    Ok(())
 }
 
 // ---------- app settings ----------
@@ -3828,6 +4206,11 @@ pub fn run() {
             unmount_external,
             clear_dead_mount,
             list_system_mounts,
+            boot_status,
+            boot_drives,
+            install_boot_unit,
+            refresh_boot_unit,
+            remove_boot_unit,
             open_folder,
             open_link,
             get_autostart,

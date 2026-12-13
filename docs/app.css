@@ -813,6 +813,9 @@ dialog select:focus-visible {
   border-top: 1px solid var(--border);
 }
 .cache-row .setting-name { margin-bottom: 2px; }
+/* The button keeps its words on one line: the text beside it is a whole
+   sentence, and left to the flexbox a two-word button became two lines. */
+.cache-row .btn { flex: none; white-space: nowrap; }
 
 /* A line that has turned into a caution — "it will not all fit". */
 .warn-text { color: var(--warn-text); }
