@@ -708,4 +708,15 @@ export default {
     Ezután a bejelentkezés nem jár le.`,
   "“{name}” dropped off — putting it back, next try in {wait}s.":
     "A(z) „{name}” lecsatlakozott — visszakapcsolom, a következő próba {wait} másodperc múlva.",
+  "Waiting to upload": "Feltöltésre vár",
+  "Waiting to upload — {name}": "Feltöltésre vár — {name}",
+  "outbox.note": `Ezen a gépen már el van mentve, de a felhőbe még nem jutott
+    el. A Monti magától újrapróbálkozik, és minden sikertelen kísérlet után
+    tovább vár — amíg vissza nem tér a hálózat, vagy amíg Ön nem szól.`,
+  "Send all now": "Mind elküldése most",
+  "Send now": "Küldés most",
+  "Nothing waiting — everything is in the cloud.": "Semmi sem vár — minden a felhőben van.",
+  "uploading now": "most töltődik fel",
+  "Waiting to upload: {n}": "Feltöltésre vár: {n}",
+  "attempts: {n}": "próbálkozás: {n}",
 };

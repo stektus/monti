@@ -711,4 +711,15 @@ export default {
     триватиме.`,
   "“{name}” dropped off — putting it back, next try in {wait}s.":
     "«{name}» відпав — повертаю, наступна спроба через {wait} с.",
+  "Waiting to upload": "Чекають на відправлення",
+  "Waiting to upload — {name}": "Чекають на відправлення — {name}",
+  "outbox.note": `Збережені на цьому комп'ютері, але до хмари ще не доїхали.
+    Monti продовжує спроби сама і після кожної невдалої чекає довше — доки
+    не повернеться мережа або доки ви не скажете «зараз».`,
+  "Send all now": "Надіслати все зараз",
+  "Send now": "Надіслати зараз",
+  "Nothing waiting — everything is in the cloud.": "Нічого не чекає — усе в хмарі.",
+  "uploading now": "надсилається",
+  "Waiting to upload: {n}": "Чекають на відправлення: {n}",
+  "attempts: {n}": "спроб: {n}",
 };

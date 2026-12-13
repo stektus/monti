@@ -1009,6 +1009,24 @@
       </form>
     </dialog>
 
+    <!-- ============ OUTBOX DIALOG ============ -->
+    <dialog id="outbox-dialog">
+      <form method="dialog" id="outbox-form">
+        <h2 id="outbox-title">Waiting to upload</h2>
+        <p class="muted" data-i18n="outbox.note">
+          Saved on this computer, not in the cloud yet. Monti keeps trying by
+          itself and waits longer after each failed attempt — until the
+          network is back, or until you say now.
+        </p>
+        <div class="tree" id="outbox-list"></div>
+        <div class="dialog-actions">
+          <button class="btn" type="button" id="outbox-all">Send all now</button>
+          <span class="spacer"></span>
+          <button class="btn primary" type="submit" id="outbox-done">Done</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- ============ FIRST SYNC DIALOG ============ -->
     <dialog id="firstsync-dialog">
       <form method="dialog" id="firstsync-form">

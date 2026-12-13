@@ -976,18 +976,25 @@ async function pollActivity() {
     }
 
     // Per-drive "syncing" chip: the VFS cache knows about pending uploads
-    // even when no bytes are moving yet (queued writeback).
+    // even when no bytes are moving yet (queued writeback). The same two
+    // numbers are the count on the card's outbox line, so neither costs a
+    // call of its own.
     await Promise.all(
       [...ownMounts.keys()].map(async (name) => {
-        const chip = document.querySelector(
-          `.remote-card[data-name="${CSS.escape(name)}"] .chip.sync`
+        const card = document.querySelector(
+          `.remote-card[data-name="${CSS.escape(name)}"]`
         );
-        if (!chip) return;
+        if (!card) return;
         const vfs = await rc("vfs/stats", { fs: `${name}:` }).catch(() => null);
         const dc = (vfs && vfs.diskCache) || {};
-        const busy =
-          (dc.uploadsInProgress || 0) + (dc.uploadsQueued || 0) > 0;
-        chip.classList.toggle("hidden", !busy);
+        const waiting = (dc.uploadsInProgress || 0) + (dc.uploadsQueued || 0);
+        card.querySelector(".chip.sync")?.classList.toggle("hidden", waiting === 0);
+        const line = card.querySelector(".outbox-line");
+        if (!line) return;
+        line.classList.toggle("hidden", waiting === 0);
+        if (waiting) {
+          line.textContent = t("Waiting to upload: {n}", { n: waiting });
+        }
       })
     );
   } catch {
@@ -1365,6 +1372,7 @@ async function refreshRemotes(opts = {}) {
         <div class="quota-text muted"></div>
       </div>
       <div class="remote-cache muted hidden"></div>
+      <button class="outbox-line hidden" type="button"></button>
       <div class="remote-actions"></div>`;
     card.querySelector(".remote-name").textContent = name;
     card.querySelector(".provider").textContent = t(PROVIDER_LABELS[type] || type);
@@ -1388,6 +1396,10 @@ async function refreshRemotes(opts = {}) {
       .catch(() => {});
 
     showQuota(card.querySelector(".remote-quota"), name);
+
+    // The line is written by the activity poll, which knows the count; all
+    // it needs from here is somewhere to go when it is pressed.
+    card.querySelector(".outbox-line").addEventListener("click", () => openOutbox(name));
 
     // A group, so a screen reader announces the drive before reading what
     // is on its card, and the state goes into the group's name: the chip
@@ -2485,6 +2497,81 @@ function testingKeyWarning(el, remotes, own) {
   );
 }
 
+// ---------- the outbox ----------
+
+// What a drive still owes the cloud. A file saved into a mounted drive is
+// written to the disk cache at once — the application that saved it is free
+// immediately — and uploaded afterwards. With the network gone that upload
+// waits, and rclone waits longer after each failed attempt, so "saved" and
+// "in the cloud" can be hours apart with nothing on screen to say so.
+//
+// Every other rclone front-end shows transfers, which is a different thing:
+// a transfer is a copy somebody started, and these are the files nobody
+// started anything for.
+let outboxFor = null;
+let outboxTimer = null;
+
+async function openOutbox(name) {
+  outboxFor = name;
+  $("outbox-title").textContent = t("Waiting to upload — {name}", { name });
+  await drawOutbox();
+  if (!$("outbox-dialog").open) $("outbox-dialog").showModal();
+  // The queue moves on its own: files leave it as they go up, and the
+  // waiting ones count down. A still picture of that would be a lie.
+  clearInterval(outboxTimer);
+  outboxTimer = setInterval(drawOutbox, 2000);
+}
+
+function closeOutbox() {
+  clearInterval(outboxTimer);
+  outboxTimer = null;
+  outboxFor = null;
+}
+
+async function drawOutbox() {
+  if (!outboxFor) return;
+  const list = $("outbox-list");
+  let waiting;
+  try {
+    waiting = await invoke("outbox", { name: outboxFor });
+  } catch {
+    return; // engine busy — the next pass will draw it
+  }
+  if (!waiting.length) {
+    list.textContent = t("Nothing waiting — everything is in the cloud.");
+    $("outbox-all").classList.add("hidden");
+    return;
+  }
+  $("outbox-all").classList.remove("hidden");
+  list.innerHTML = "";
+  for (const file of waiting) {
+    const row = document.createElement("div");
+    row.className = "wait-row";
+    const who = document.createElement("span");
+    who.className = "wait-name mono";
+    // Right-to-left so a long path loses its beginning, not the file name.
+    who.textContent = file.name;
+    who.title = file.name;
+    const state = document.createElement("span");
+    state.className = "wait-state";
+    state.textContent = file.uploading
+      ? t("uploading now")
+      : file.tries > 1
+        ? t("attempts: {n}", { n: file.tries })
+        : fmtBytes(file.size);
+    row.append(who, state);
+    if (!file.uploading) {
+      row.append(
+        makeBtn(t("Send now"), "", async () => {
+          await invoke("outbox_send_now", { name: outboxFor, id: file.id }).catch(showError);
+          await drawOutbox();
+        })
+      );
+    }
+    list.append(row);
+  }
+}
+
 // Cache size for the open settings dialog, plus the state of its button.
 async function refreshDialogCache(name) {
   const label = $("remote-cache-used");
@@ -3371,6 +3458,15 @@ window.addEventListener("DOMContentLoaded", () => {
   $("drive-dialog").addEventListener("close", () => {
     invoke("choose_drive", { value: drivePicked ?? "" }).catch(() => {});
     drivePicked = null;
+  });
+
+  // The outbox keeps redrawing while it is open; closing it stops that,
+  // however it was closed — the button, Escape or the backdrop.
+  $("outbox-dialog").addEventListener("close", closeOutbox);
+  $("outbox-all").addEventListener("click", async () => {
+    if (!outboxFor) return;
+    await invoke("outbox_send_now", { name: outboxFor, id: null }).catch(showError);
+    await drawOutbox();
   });
 
   $("folders-cancel").addEventListener("click", () => $("folders-dialog").close());

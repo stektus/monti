@@ -712,4 +712,15 @@ export default {
     держаться.`,
   "“{name}” dropped off — putting it back, next try in {wait}s.":
     "«{name}» отвалился — возвращаю, следующая попытка через {wait} с.",
+  "Waiting to upload": "Ждут отправки",
+  "Waiting to upload — {name}": "Ждут отправки — {name}",
+  "outbox.note": `Сохранены на этом компьютере, но в облако ещё не уехали.
+    Monti продолжает попытки сама и после каждой неудачной ждёт дольше —
+    пока не вернётся сеть или пока вы не скажете «сейчас».`,
+  "Send all now": "Отправить всё сейчас",
+  "Send now": "Отправить сейчас",
+  "Nothing waiting — everything is in the cloud.": "Ничего не ждёт — всё в облаке.",
+  "uploading now": "отправляется",
+  "Waiting to upload: {n}": "Ждут отправки: {n}",
+  "attempts: {n}": "попыток: {n}",
 };

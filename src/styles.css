@@ -278,6 +278,45 @@ a:hover { text-decoration: underline; }
 
 .remote-cache { font-size: 12px; margin-top: 3px; min-height: 18px; }
 
+/* What the drive still owes the cloud. A line rather than a chip, because
+   it has a number in it and a place to go; it is on the card only while
+   something is actually waiting, so an empty outbox says nothing at all. */
+.outbox-line {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.outbox-line:hover { text-decoration: underline; }
+
+/* One waiting file: name on the left, truncated from the left so the file
+   name survives rather than the folders above it, and its state and button
+   on the right. */
+.wait-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+}
+.wait-row + .wait-row { border-top: 1px solid var(--border); }
+.wait-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: embed;
+}
+.wait-state { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
 /* Recent transfers: one line per file, name truncated from the left so the
    part that identifies it — the file name — is the part that survives. */
 .transfer-list { font-size: 12px; margin-top: 6px; }

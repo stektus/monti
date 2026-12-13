@@ -2214,6 +2214,135 @@ async fn remote_about(state: State<'_, EngineState>, name: String) -> Result<Abo
     })
 }
 
+/// One file saved into a mounted drive that has not reached the cloud yet.
+///
+/// The VFS keeps these in a queue of its own: a file is written to the disk
+/// cache at once, so the application that saved it is free immediately, and
+/// the upload happens afterwards — on a train, or with the Wi-Fi gone, it
+/// waits, and retries with a growing delay. Until now Monti knew only how
+/// many there were, which is enough to refuse an unmount and nothing else.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Waiting {
+    id: u64,
+    /// Path inside the drive, as the VFS holds it.
+    name: String,
+    size: u64,
+    /// Seconds until the next attempt; negative means it is due already.
+    expiry: f64,
+    tries: u64,
+    uploading: bool,
+}
+
+/// What a drive still owes the cloud, soonest first.
+#[tauri::command(async)]
+async fn outbox(state: State<'_, EngineState>, name: String) -> Result<Vec<Waiting>, String> {
+    let fs_name = fs_name_of(&name)?;
+    let (port, pass, mounted) = {
+        let eng = state.0.lock().unwrap();
+        (
+            eng.port,
+            eng.pass.clone(),
+            eng.mounts.contains_key(&fs_name),
+        )
+    };
+    // An unmounted drive has no VFS, and asking anyway makes rclone write an
+    // error to its log for every drawing of the list.
+    if !mounted {
+        return Ok(Vec::new());
+    }
+    let v = engine::rc_raw_with_timeout(port, &pass, "vfs/queue", &json!({ "fs": fs_name }), 5)?;
+    let mut out: Vec<Waiting> = v
+        .get("queue")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|i| {
+                    Some(Waiting {
+                        id: i.get("id").and_then(Value::as_u64)?,
+                        name: i.get("name").and_then(Value::as_str)?.to_string(),
+                        size: i.get("size").and_then(Value::as_u64).unwrap_or(0),
+                        expiry: i.get("expiry").and_then(Value::as_f64).unwrap_or(0.0),
+                        tries: i.get("tries").and_then(Value::as_u64).unwrap_or(0),
+                        uploading: i.get("uploading").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // The order rclone transfers them in: lowest expiry first, and the ones
+    // already moving at the top of that.
+    out.sort_by(|a, b| {
+        b.uploading
+            .cmp(&a.uploading)
+            .then(a.expiry.total_cmp(&b.expiry))
+    });
+    Ok(out)
+}
+
+/// Stop waiting and try this file now — or every file in the queue when no
+/// id is given.
+///
+/// rclone's own way of saying "now" is a large negative expiry, and an item
+/// already uploading ignores it, which is the right thing: interrupting a
+/// transfer to start it again would lose the part that is already up.
+#[tauri::command(async)]
+async fn outbox_send_now(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+    name: String,
+    id: Option<u64>,
+) -> Result<(), String> {
+    let fs_name = fs_name_of(&name)?;
+    let (port, pass, mounted) = {
+        let eng = state.0.lock().unwrap();
+        (
+            eng.port,
+            eng.pass.clone(),
+            eng.mounts.contains_key(&fs_name),
+        )
+    };
+    if !mounted {
+        return Err(format!("\"{name}\" is not mounted"));
+    }
+    let ids: Vec<u64> = match id {
+        Some(one) => vec![one],
+        None => outbox(state.clone(), name.clone())
+            .await?
+            .iter()
+            .filter(|w| !w.uploading)
+            .map(|w| w.id)
+            .collect(),
+    };
+    for id in &ids {
+        let hurried = engine::rc_raw_with_timeout(
+            port,
+            &pass,
+            "vfs/queue-set-expiry",
+            &json!({ "fs": fs_name, "id": id, "expiry": -1_000_000_000.0 }),
+            5,
+        );
+        // A file can leave the queue between the list being drawn and the
+        // button being pressed — it went up by itself, which is what the
+        // press was asking for. rclone answers "id not found"; the person
+        // got what they wanted, so this is not news to put on screen.
+        if hurried.is_err()
+            && outbox(state.clone(), name.clone())
+                .await?
+                .iter()
+                .any(|w| w.id == *id)
+        {
+            hurried?;
+        }
+    }
+    log_line(
+        &app,
+        &format!("asked {name} to send {} waiting file(s) now", ids.len()),
+    );
+    Ok(())
+}
+
 /// Bytes of cached file copies a remote keeps under ~/.cache/rclone.
 #[tauri::command(async)]
 async fn vfs_cache_size(
@@ -3665,6 +3794,8 @@ pub fn run() {
             choose_drive,
             delete_remote,
             vfs_cache_size,
+            outbox,
+            outbox_send_now,
             remote_about,
             drive_reachable,
             cache_info,
