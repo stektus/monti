@@ -2,6 +2,43 @@
 
 Notable changes per release. Dates are the release date.
 
+## v0.9.20 — 2026-12-13
+
+- **A drive that drops off comes back by itself.** The laptop sleeps, Wi-Fi
+  goes away, rclone is killed: the mount dies while the engine stays
+  healthy. Monti used to notice and then say "press Mount on the drive",
+  which is a note, not a watchdog. A drive set to mount by itself is now
+  mounted again, with the same retry ladder that already handles the
+  network coming up at login — 10s, 30s, a minute, two, five, ten, then
+  every fifteen, for as long as the drive is still there. The dead mount
+  left behind in `/proc/mounts` is cleared first, or nothing could mount
+  over it. A drive unmounted by hand is left alone: that was a decision.
+- **The outbox.** A file saved into a mounted drive reaches the disk cache
+  at once and the cloud afterwards — and with no network, "afterwards" can
+  be hours, with nothing on screen to say so. The card now carries a line
+  while anything is waiting, and it opens the list: which files, how many
+  attempts each has survived, which one is moving. "Send now" on a file, or
+  on all of them, tells rclone to stop waiting. A file already uploading is
+  left to finish.
+- **A failed mount is written down.** It used to be said on screen and
+  nowhere else, so after an auto-mount at startup the log showed the engine
+  coming up and then silence. Now the reason is in `monti.log`, once per
+  error rather than once per retry.
+- **The walkthrough for your own Google key says what Branding needs.**
+  Google keeps an OAuth app in Testing — and a sign-in made with a Testing
+  key dies seven days later — until the Branding page is complete: a home
+  page, a privacy policy, terms, and the domain registered under Authorized
+  domains. The step now says so, and points at
+  [monti's own pages](https://stektus.github.io/monti/privacy.html), which
+  describe this very app and may be used. It also says to leave the logo
+  empty: uploading one sends the app to Google's verification.
+- **And it warns before that sign-in runs out.** Monti cannot read an app's
+  publishing status, but it knows when the sign-in happened and it can see
+  Google trimming the last access token to end with the seven-day window.
+  So it says so at the sign-in, where publishing the app is one click, and
+  again as the week runs out — and then never again for a drive whose
+  sign-in outlived seven days, which is proof the app is published.
+
 ## v0.9.19 — 2026-12-11
 
 - **A word before the Google key runs out, not after.** An OAuth app left
