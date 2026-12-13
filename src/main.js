@@ -774,19 +774,54 @@ async function checkLostMounts() {
     return; // engine busy or restarting — the next pass will tell
   }
   if (!lost.length) return;
-  const which = lost.join(", ");
-  showError(
-    t(
-      "{which} is no longer mounted — something unmounted it outside Monti. " +
-        "Press Mount on the drive to bring the folder back.",
-      { which }
-    )
-  );
-  notify(
-    t("Monti: a drive disconnected"),
-    t("{which} is no longer mounted. Open Monti and press Mount.", { which })
-  );
+  // Two kinds of loss, two answers. A drive set to mount by itself is this
+  // program's job to put back — telling somebody their laptop lost Wi-Fi and
+  // they should press a button is not watching anything. A drive mounted by
+  // hand was taken down by a hand, very likely on purpose, and remounting it
+  // would be an argument.
+  const watched = lost.filter((m) => prefFor(m.name).automount);
+  const byHand = lost.filter((m) => !prefFor(m.name).automount);
+  for (const gone of watched) recoverMount(gone);
+  if (byHand.length) {
+    const which = byHand.map((m) => m.name).join(", ");
+    showError(
+      t(
+        "{which} is no longer mounted — something unmounted it outside Monti. " +
+          "Press Mount on the drive to bring the folder back.",
+        { which }
+      )
+    );
+    notify(
+      t("Monti: a drive disconnected"),
+      t("{which} is no longer mounted. Open Monti and press Mount.", { which })
+    );
+  }
   await refreshRemotes({ quiet: true }).catch(() => {});
+}
+
+// Put back a drive that dropped off: the network went away, the laptop
+// slept, rclone was killed.
+//
+// The corpse goes first. A dead mount stays in /proc/mounts with nothing
+// behind it, and mounting again over it is refused — the guard against two
+// mounts of one remote counts the dead one. Then one quiet attempt, which
+// is all it takes when the network blinked; if that fails, the ordinary
+// retry ladder takes over and keeps trying for as long as the drive is
+// still here and still set to mount itself.
+async function recoverMount({ name, mountPoint }) {
+  if (autoMountRetrying.has(name)) return;
+  await invoke("clear_dead_mount", { mountPoint }).catch(() => {});
+  try {
+    await invoke("mount_remote", {
+      name,
+      mountPoint: prefFor(name).mountPoint || null,
+      vfs: vfsOptFor(name),
+      excludes: excludesFor(name),
+    });
+    await refreshRemotes({ quiet: true }).catch(() => {});
+  } catch (e) {
+    retryAutoMount(name, 0, e, mountPoint);
+  }
 }
 
 // With the engine gone the mounts are gone with it, so a card still saying
@@ -1571,7 +1606,11 @@ const AUTOMOUNT_LOUD = 4;
 // without this a second one would be laid on top of the first.
 const autoMountRetrying = new Set();
 
-function retryAutoMount(name, attempt, lastError) {
+// `deadPoint` is set when this is a drive being put back rather than one
+// that never came up: it is the folder the mount died in, which has to be
+// cleared before each attempt, and it also changes what the banner says —
+// "the network is still coming up" is about login, and this is not login.
+function retryAutoMount(name, attempt, lastError, deadPoint) {
   // A locked config is not the network coming up — retrying cannot fix it,
   // and the unlock runs auto-mounts again anyway.
   if (String(lastError).startsWith(CONFIG_LOCKED)) {
@@ -1596,11 +1635,13 @@ function retryAutoMount(name, attempt, lastError) {
     }
   } else if (attempt < AUTOMOUNT_LOUD) {
     showError(
-      t(
-        "“{name}” is not mounted yet — trying again in {wait}s. " +
-          "Right after login this usually means the network is still coming up.",
-        { name, wait }
-      )
+      deadPoint
+        ? t("“{name}” dropped off — putting it back, next try in {wait}s.", { name, wait })
+        : t(
+            "“{name}” is not mounted yet — trying again in {wait}s. " +
+              "Right after login this usually means the network is still coming up.",
+            { name, wait }
+          )
     );
   } else if (attempt === AUTOMOUNT_LOUD) {
     // Why it failed, said once. From here the trying goes on quietly, so
@@ -1624,6 +1665,12 @@ function retryAutoMount(name, attempt, lastError) {
         autoMountRetrying.delete(name);
         return;
       }
+      // A drive that died rather than never started can have left its
+      // folder occupied by a dead mount, and every attempt would be
+      // refused until that is cleared.
+      if (deadPoint) {
+        await invoke("clear_dead_mount", { mountPoint: deadPoint }).catch(() => {});
+      }
       await invoke("mount_remote", {
         name,
         mountPoint: prefFor(name).mountPoint || null,
@@ -1634,7 +1681,7 @@ function retryAutoMount(name, attempt, lastError) {
       showError("");
       await refreshRemotes();
     } catch (e) {
-      retryAutoMount(name, attempt + 1, e);
+      retryAutoMount(name, attempt + 1, e, deadPoint);
     }
   }, wait * 1000);
 }

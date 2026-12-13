@@ -706,4 +706,6 @@ export default {
     <a href="https://console.cloud.google.com/auth/audience" class="ext">tegye
     közzé az alkalmazást</a> (Audience → Publish app), és jelentkezzen be újra.
     Ezután a bejelentkezés nem jár le.`,
+  "“{name}” dropped off — putting it back, next try in {wait}s.":
+    "A(z) „{name}” lecsatlakozott — visszakapcsolom, a következő próba {wait} másodperc múlva.",
 };

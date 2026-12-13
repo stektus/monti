@@ -130,8 +130,22 @@ fn canonical_mount_point(point: &str) -> String {
 /// Only Monti's own record can answer this, and a drive is reported once —
 /// the record is dropped with it, so an engine restart does not resurrect a
 /// mount the person deliberately took down.
+///
+/// The folder comes back with the name, because putting the drive back is
+/// what happens next for a drive that mounts by itself, and the folder it
+/// lived in is half of that.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LostMount {
+    name: String,
+    mount_point: String,
+}
+
 #[tauri::command]
-async fn lost_mounts(app: AppHandle, state: State<'_, EngineState>) -> Result<Vec<String>, String> {
+async fn lost_mounts(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+) -> Result<Vec<LostMount>, String> {
     let (port, pass, recorded) = {
         let eng = state.0.lock().unwrap();
         (eng.port, eng.pass.clone(), eng.mounts.clone())
@@ -167,17 +181,17 @@ async fn lost_mounts(app: AppHandle, state: State<'_, EngineState>) -> Result<Ve
     if gone.is_empty() {
         return Ok(Vec::new());
     }
-    let points: Vec<String> = {
+    let points: Vec<(String, String)> = {
         let mut eng = state.0.lock().unwrap();
         let points = gone
             .iter()
-            .filter_map(|fs| eng.mounts.remove(fs).map(|e| e.mount_point))
+            .filter_map(|fs| eng.mounts.remove(fs).map(|e| (fs.clone(), e.mount_point)))
             .collect();
         let _ = engine::save_engine_file(&app, &eng);
         points
     };
     // The folder is not a drive any more, so it is not a place either.
-    for point in &points {
+    for (_, point) in &points {
         sidebar_forget(&app, point);
     }
     for fs in &gone {
@@ -188,9 +202,12 @@ async fn lost_mounts(app: AppHandle, state: State<'_, EngineState>) -> Result<Ve
     }
     // "gdrive:" and, for a local remote, "gdrive:." — the name is what comes
     // before the colon either way.
-    Ok(gone
-        .iter()
-        .map(|fs| fs.split(':').next().unwrap_or(fs).to_string())
+    Ok(points
+        .into_iter()
+        .map(|(fs, mount_point)| LostMount {
+            name: fs.split(':').next().unwrap_or(&fs).to_string(),
+            mount_point,
+        })
         .collect())
 }
 
@@ -2856,6 +2873,68 @@ async fn unmount_remote(
 /// Unmount an rclone mount that was made outside Monti (systemd unit,
 /// manual `rclone mount`). Validated against /proc/mounts so this can
 /// never be pointed at an arbitrary path.
+/// Clear a mount point the kernel still lists but the engine has forgotten.
+///
+/// This is what a dead rclone leaves behind: the FUSE endpoint stays in
+/// /proc/mounts with nothing answering it, every program that opens the
+/// folder gets "Transport endpoint is not connected", and mounting the
+/// drive again is refused — the guard against two mounts of one remote
+/// sees a live mount sitting there. Lazily unmounting the corpse is the
+/// only way back, and it is what the watchdog does before each attempt.
+///
+/// Both halves are checked first: the kernel must list the folder, and the
+/// engine must not. A mount the daemon still owns is a live mount, whoever
+/// made it, and this never touches one. Nothing there at all is not an
+/// error — it is the good case, and it answers false.
+#[tauri::command]
+async fn clear_dead_mount(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+    mount_point: String,
+) -> Result<bool, String> {
+    let point = canonical_mount_point(&mount_point);
+    if !read_proc_mounts()
+        .iter()
+        .any(|m| canonical_mount_point(&m.mount_point) == point)
+    {
+        return Ok(false);
+    }
+    let (port, pass) = {
+        let eng = state.0.lock().unwrap();
+        (eng.port, eng.pass.clone())
+    };
+    let listed = engine::rc_raw_with_timeout(port, &pass, "mount/listmounts", &json!({}), 5)?;
+    let owned_by_engine = listed
+        .get("mountPoints")
+        .and_then(Value::as_array)
+        .map(|points| {
+            points.iter().any(|m| {
+                m.get("MountPoint")
+                    .and_then(Value::as_str)
+                    .map(canonical_mount_point)
+                    .as_deref()
+                    == Some(point.as_str())
+            })
+        })
+        .unwrap_or(false);
+    if owned_by_engine {
+        return Err("the engine still owns this mount".into());
+    }
+    for bin in ["fusermount3", "fusermount"] {
+        match Command::new(bin).args(["-uz", &mount_point]).output() {
+            Ok(out) if out.status.success() => {
+                log_line(&app, &format!("cleared the dead mount at {mount_point}"));
+                return Ok(true);
+            }
+            Ok(out) => {
+                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            Err(_) => continue, // binary not found, try the next name
+        }
+    }
+    Err("fusermount not found".into())
+}
+
 #[tauri::command]
 async fn unmount_external(mount_point: String) -> Result<(), String> {
     if !read_proc_mounts()
@@ -3616,6 +3695,7 @@ pub fn run() {
             mount_remote,
             unmount_remote,
             unmount_external,
+            clear_dead_mount,
             list_system_mounts,
             open_folder,
             open_link,

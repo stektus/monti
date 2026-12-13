@@ -709,4 +709,6 @@ export default {
     <a href="https://console.cloud.google.com/auth/audience" class="ext">опублікуйте
     застосунок</a> (Audience → Publish app) і увійдіть ще раз. Тоді вхід
     триватиме.`,
+  "“{name}” dropped off — putting it back, next try in {wait}s.":
+    "«{name}» відпав — повертаю, наступна спроба через {wait} с.",
 };
