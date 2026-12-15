@@ -2,6 +2,32 @@
 
 Notable changes per release. Dates are the release date.
 
+## v0.9.21 — 2026-12-15
+
+- **A drive can mount itself at login, without Monti.** Monti's own
+  auto-mount only runs while Monti runs, which is no help for the thing
+  people keep asking for: a drive that is simply there after a reboot,
+  whether or not anybody starts a GUI. A switch in the drive's settings
+  writes one systemd user service for that drive — the same rclone, the
+  same folder, cache limit and hidden folders Monti would have used
+  itself — and starts it. systemd puts the mount back if it dies, even
+  with the app closed. Turning the switch off stops the service and
+  deletes the file; Monti writes only the file it owns and never touches
+  a unit somebody else wrote, and it takes its own away when the drive is
+  removed.
+- **And the same drive can go to your server.** "Take this drive to
+  another machine" hands you that unit written for somewhere else — `%h`
+  where the home directory goes, so nothing needs editing on arrival —
+  the same mount as one command for a machine without systemd, and the
+  steps around it: how to get the sign-in there without posting a token
+  anywhere, that `/usr/bin/rclone` is a guess worth checking, and that a
+  user service dies with its last session unless the account lingers.
+  Nothing is sent anywhere. It is text, and you carry it.
+- **The cards tell the two kinds of mount apart.** A drive mounted by the
+  service Monti set up says "mounted · at login" rather than
+  "mounted · system", and a service that is on while nothing is mounted
+  gets a chip of its own, with the `journalctl` line that says why.
+
 ## v0.9.20 — 2026-12-13
 
 - **A drive that drops off comes back by itself.** The laptop sleeps, Wi-Fi
