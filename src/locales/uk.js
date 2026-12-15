@@ -20,6 +20,10 @@ export default {
   "key.unverified": `Під час входу Google попередить «Google hasn’t verified
     this app» — для власного ключа це нормально: натисніть
     <b>Advanced&nbsp;→ Go&nbsp;to&nbsp;… (unsafe)</b> і продовжте.`,
+  "sync.watch.note": `Monti стежить за цією текою і запускає синхронізацію
+    за кілька секунд після того, як ви щось у ній зміните. Зміни, зроблені в
+    хмарі, знаходить перевірка раз на 15 хвилин — стежити можна лише за цим
+    комп'ютером.`,
   "sync.conflict.kept": `Друга версія ніколи не зникає: вона лишається поруч із
     переможцем, із <code>.conflict</code> у назві, і Monti запитає, що з нею
     робити.`,
@@ -274,6 +278,7 @@ export default {
   "Leave the cloud folder empty to sync the whole drive — that is rarely what you want.":
     "Порожнє поле теки в хмарі означає синхронізацію всього диска — таке потрібно рідко.",
   "Only when I press Sync": "Лише коли я натисну «Синхронізувати»",
+  "As soon as something changes": "Щойно щось зміниться",
   "When Monti starts": "Під час запуску Monti",
   "Every 15 minutes": "Кожні 15 хвилин",
   "Every hour": "Щогодини",
@@ -417,6 +422,7 @@ export default {
 
   // розклад синхронізації
   manual: "вручну",
+  "as soon as something changes": "щойно щось зміниться",
   "when Monti starts": "під час запуску Monti",
   "every 15 minutes": "кожні 15 хвилин",
   "every hour": "щогодини",
@@ -428,6 +434,12 @@ export default {
   "last sync failed {when}: {error}":
     "остання синхронізація не вдалася {when}: {error}",
   "never synced": "жодного разу не синхронізовано",
+  "watching {n} folder(s) for changes": { one: "стежимо за змінами в {n} теці", few: "стежимо за змінами в {n} теках", many: "стежимо за змінами в {n} теках", other: "стежимо за змінами в {n} теках" },
+  "too many subfolders to watch them all — checked every 15 minutes instead":
+    "забагато вкладених тек, щоб стежити за всіма — перевіряємо раз на 15 хвилин",
+  "this folder is not on this computer right now": "цієї теки зараз немає на комп'ютері",
+  "this system does not let Monti watch folders — checked every 15 minutes instead":
+    "ця система не дає Monti стежити за теками — перевіряємо раз на 15 хвилин",
   Stop: "Зупинити",
   "Sync now": "Синхронізувати",
   "Settings for this pair": "Налаштування цієї пари",

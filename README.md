@@ -48,6 +48,10 @@ a way to use it without becoming an rclone expert. That is Monti.
 - **Or a folder that works offline.** A synced folder is a real copy on this
   computer, kept the same as a cloud folder in both directions — the Dropbox
   arrangement, for the times a mounted drive is the wrong tool.
+- **A sync that starts when you save, not when a clock says so.** Set a pair
+  to sync as soon as something changes and Monti watches the folder: a few
+  seconds after you save, the file is on its way. Changes made in the cloud
+  are still found by the regular check.
 - **Nothing is downloaded until you open it.** No full copy of your cloud on
   disk; files arrive when you actually open them.
 - **Only the folders you want.** Tick the folders a drive carries — a 2 TB
@@ -148,6 +152,15 @@ Both are in Monti, and they answer different questions.
 | Can go wrong by | nothing — one copy | the same file changed in two places |
 
 Rule of thumb: mount the drive you browse, sync the folder you work in.
+
+A pair runs on a schedule you pick: only when you press Sync, as soon as
+something changes, when Monti starts, or every 15 minutes or hour. **As soon
+as something changes** means the folder on this computer is watched by the
+kernel, so saving a file starts the sync within seconds instead of waiting
+for the next tick. Only this side can be watched — rclone's own change
+notifications belong to a mounted drive, not to a folder pair — so what
+someone else changes in the cloud is found by a check every 15 minutes, and
+the dialog says so plainly.
 
 Syncing runs while Monti is running — Monti is not a background service, and
 the Sync screen says so rather than pretending otherwise. The first sync of a

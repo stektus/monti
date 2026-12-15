@@ -919,6 +919,7 @@
             Sync
             <select id="pair-schedule">
               <option value="manual">Only when I press Sync</option>
+              <option value="watch">As soon as something changes</option>
               <option value="start">When Monti starts</option>
               <option value="15m">Every 15 minutes</option>
               <option value="1h">Every hour</option>
@@ -937,6 +938,11 @@
           <span>Ask before deleting files on the other side</span>
         </label>
         </div>
+        <p class="muted hidden" id="pair-watch-note" data-i18n="sync.watch.note">
+          Monti watches this folder and starts a sync a few seconds after
+          you change something in it. Changes made in the cloud are found by
+          a check every 15 minutes — only this computer can be watched.
+        </p>
         <p class="muted" data-i18n="sync.conflict.kept">
           The other version is never deleted: it is kept beside the winner
           with <code>.conflict</code> in its name, and Monti asks you what to

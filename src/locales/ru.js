@@ -20,6 +20,10 @@ export default {
   "key.unverified": `При входе Google предупредит «Google hasn’t verified this
     app» — для собственного ключа это нормально: нажмите
     <b>Advanced&nbsp;→ Go&nbsp;to&nbsp;… (unsafe)</b> и продолжите.`,
+  "sync.watch.note": `Monti следит за этой папкой и запускает синхронизацию
+    через несколько секунд после того, как вы что-то в ней измените.
+    Изменения, сделанные в облаке, находит проверка раз в 15 минут —
+    следить можно только за этим компьютером.`,
   "sync.conflict.kept": `Вторая версия никогда не удаляется: она остаётся рядом
     с победившей, с <code>.conflict</code> в имени, и Monti спросит, что с ней
     делать.`,
@@ -274,6 +278,7 @@ export default {
   "Leave the cloud folder empty to sync the whole drive — that is rarely what you want.":
     "Пустое поле папки в облаке означает синхронизацию всего диска — так нужно редко.",
   "Only when I press Sync": "Только когда я нажму «Синхронизировать»",
+  "As soon as something changes": "Как только что-то изменится",
   "When Monti starts": "При запуске Monti",
   "Every 15 minutes": "Каждые 15 минут",
   "Every hour": "Каждый час",
@@ -417,6 +422,7 @@ export default {
 
   // расписание синхронизации
   manual: "вручную",
+  "as soon as something changes": "как только что-то изменится",
   "when Monti starts": "при запуске Monti",
   "every 15 minutes": "каждые 15 минут",
   "every hour": "каждый час",
@@ -428,6 +434,12 @@ export default {
   "last sync failed {when}: {error}":
     "последняя синхронизация не удалась {when}: {error}",
   "never synced": "ни разу не синхронизировано",
+  "watching {n} folder(s) for changes": { one: "следим за изменениями в {n} папке", few: "следим за изменениями в {n} папках", many: "следим за изменениями в {n} папках", other: "следим за изменениями в {n} папках" },
+  "too many subfolders to watch them all — checked every 15 minutes instead":
+    "слишком много вложенных папок, чтобы следить за всеми — проверяем раз в 15 минут",
+  "this folder is not on this computer right now": "этой папки сейчас нет на компьютере",
+  "this system does not let Monti watch folders — checked every 15 minutes instead":
+    "эта система не даёт Monti следить за папками — проверяем раз в 15 минут",
   Stop: "Остановить",
   "Sync now": "Синхронизировать",
   "Settings for this pair": "Настройки этой пары",

@@ -154,7 +154,8 @@ const TABLE_KEYS = [
   "Google Drive", "Dropbox", "OneDrive", "Box", "pCloud", "Yandex Disk",
   "WebDAV", "S3", "SFTP", "Backblaze B2", "MEGA", "Proton Drive", "Koofr",
   "Storj", "Jottacloud", "encrypted",
-  "manual", "when Monti starts", "every 15 minutes", "every hour",
+  "manual", "as soon as something changes", "when Monti starts",
+  "every 15 minutes", "every hour",
 ];
 
 // ---------- the check ----------

@@ -21,6 +21,10 @@ export default {
   "key.unverified": `Bejelentkezéskor a Google figyelmeztet, hogy „Google hasn’t verified
     this app” — saját kulcs esetén ez normális: nyomja meg a
     <b>Advanced&nbsp;→ Go&nbsp;to&nbsp;… (unsafe)</b> gombot, és folytassa.`,
+  "sync.watch.note": `A Monti figyeli ezt a mappát, és néhány másodperccel
+    azután indítja a szinkronizálást, hogy Ön módosított benne valamit. A
+    felhőben végzett változásokat a 15 percenkénti ellenőrzés találja meg —
+    figyelni csak ezt a számítógépet lehet.`,
   "sync.conflict.kept": `A második verzió soha nem tűnik el: ott marad a
     megtartott verzió mellett, <code>.conflict</code> utótaggal a nevében, és a Monti megkérdezi, mit
     tegyen vele.`,
@@ -272,6 +276,7 @@ export default {
   "Leave the cloud folder empty to sync the whole drive — that is rarely what you want.":
     "Hagyja üresen a felhőbeli mappát a teljes meghajtó szinkronizálásához — erre ritkán van szükség.",
   "Only when I press Sync": "Csak amikor a Szinkronizálás gombot megnyomom",
+  "As soon as something changes": "Amint valami megváltozik",
   "When Monti starts": "A Monti indításakor",
   "Every 15 minutes": "15 percenként",
   "Every hour": "Óránként",
@@ -415,6 +420,7 @@ export default {
 
   // szinkronizálási ütemezés
   manual: "kézi",
+  "as soon as something changes": "amint valami megváltozik",
   "when Monti starts": "a Monti indításakor",
   "every 15 minutes": "15 percenként",
   "every hour": "óránként",
@@ -426,6 +432,12 @@ export default {
   "last sync failed {when}: {error}":
     "az utolsó szinkronizálás nem sikerült {when}: {error}",
   "never synced": "soha nem volt szinkronizálva",
+  "watching {n} folder(s) for changes": { one: "{n} mappa változásait figyeljük", few: "{n} mappa változásait figyeljük", many: "{n} mappa változásait figyeljük", other: "{n} mappa változásait figyeljük" },
+  "too many subfolders to watch them all — checked every 15 minutes instead":
+    "túl sok almappa ahhoz, hogy mindet figyeljük — helyette 15 percenként ellenőrizzük",
+  "this folder is not on this computer right now": "ez a mappa most nincs meg ezen a gépen",
+  "this system does not let Monti watch folders — checked every 15 minutes instead":
+    "ez a rendszer nem engedi, hogy a Monti figyelje a mappákat — helyette 15 percenként ellenőrizzük",
   Stop: "Leállítás",
   "Sync now": "Szinkronizálás most",
   "Settings for this pair": "A szinkronizálási pár beállításai",

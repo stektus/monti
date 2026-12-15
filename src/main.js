@@ -989,7 +989,10 @@ async function pollActivity() {
     // call of its own.
     await Promise.all(
       [...ownMounts.keys()].map(async (name) => {
-        const card = document.querySelector(
+        // In the drive list, not in the document: a synced pair's card is
+        // built from the same class, and a pair may well be named after the
+        // drive it syncs with.
+        const card = $("remotes-list").querySelector(
           `.remote-card[data-name="${CSS.escape(name)}"]`
         );
         if (!card) return;
@@ -1039,7 +1042,12 @@ async function checkReachable(name) {
 // sign-in: a slow provider or a network blip is not something to paint on a
 // card, and asking again in ten minutes costs nothing.
 function mountedNames() {
-  return [...document.querySelectorAll(".remote-card")]
+  // Only the drives. A synced pair's card is built from the same class and
+  // its "ready" chip is the same "on" chip, so a wider search asked the
+  // engine to stat a remote named after the pair — "didn't find section in
+  // config file" in the engine log every ten minutes — and then wrote
+  // "mounted" over the word "ready" on that pair's card.
+  return [...$("remotes-list").querySelectorAll(".remote-card")]
     .filter((c) => c.querySelector(".chip.state.on"))
     .map((c) => c.dataset.name);
 }
@@ -1047,7 +1055,7 @@ function mountedNames() {
 async function markUnreachable(names) {
   for (const name of names) {
     const { error } = await checkReachable(name);
-    const card = document.querySelector(
+    const card = $("remotes-list").querySelector(
       `.remote-card[data-name="${CSS.escape(name)}"] .chip.state.on`
     );
     if (!card) continue;
@@ -1728,15 +1736,53 @@ function retryAutoMount(name, attempt, lastError, deadPoint) {
 
 const SCHEDULE_LABELS = {
   manual: "manual",
+  watch: "as soon as something changes",
   start: "when Monti starts",
   "15m": "every 15 minutes",
   "1h": "every hour",
 };
 
 let syncJobs = new Map(); // pair name -> { jobid, resync }
+// What the backend reports about watching: pair name -> { folders, problem }.
+let watchStates = new Map();
+// Pairs that changed while their own sync was running, see runPendingWatch.
+const watchPending = new Set();
+// What each pair failed with last time. A pair watched for changes can try
+// again twice a minute, so an outage that lasts an afternoon would other-
+// wise arrive as a hundred identical desktop notifications. The banner in
+// the window still says it every time; only the repeat of the same failure
+// stays quiet.
+const lastSyncFailure = new Map();
+
+// Why a folder is not being watched, in words. The backend sends a code
+// rather than a sentence, because the sentence belongs to the locale files.
+function watchProblem(state) {
+  if (!state || !state.problem) return "";
+  if (state.problem === "too-many-folders") {
+    return t("too many subfolders to watch them all — checked every 15 minutes instead");
+  }
+  if (state.problem === "missing") {
+    return t("this folder is not on this computer right now");
+  }
+  return t("this system does not let Monti watch folders — checked every 15 minutes instead");
+}
+
+// Start, or bring up to date, the watching of folders that sync on events.
+//
+// Called from refreshPairs, which runs after every save, removal and
+// finished run — `initialized`, which decides whether a pair may be watched
+// at all, flips at the end of a first run — and once at startup, because
+// watching must not wait for someone to open the Sync screen. The backend
+// compares the list with the one it already follows and does nothing when
+// they match, so asking often is free.
+async function armWatchers() {
+  const states = await invoke("watch_sync_pairs").catch(() => []);
+  watchStates = new Map(states.map((st) => [st.name, st]));
+}
 
 async function refreshPairs() {
   const pairs = await invoke("sync_pairs");
+  await armWatchers();
   const list = $("sync-list");
   list.innerHTML = "";
   $("sync-empty").classList.toggle("hidden", pairs.length > 0);
@@ -1753,9 +1799,10 @@ async function refreshPairs() {
         <span class="chip state${running ? " sync" : p.initialized ? " on" : ""}"></span>
       </div>
       <div class="remote-tags">
-        <span class="chip">${t(SCHEDULE_LABELS[p.schedule] || p.schedule)}</span>
+        <span class="chip schedule">${t(SCHEDULE_LABELS[p.schedule] || p.schedule)}</span>
       </div>
       <div class="remote-path muted mono"></div>
+      <div class="watch-note muted failed-text hidden"></div>
       <div class="sync-progress muted"></div>
       <div class="remote-actions"></div>`;
     card.querySelector(".remote-name").textContent = p.name;
@@ -1769,6 +1816,19 @@ async function refreshPairs() {
       `${withTilde(p.local)}  ⇄  ${p.remote}`,
       `${p.local}  ⇄  ${p.remote}`,
     );
+
+    if (p.schedule === "watch" && p.initialized) {
+      const state = watchStates.get(p.name);
+      const trouble = watchProblem(state);
+      const note = card.querySelector(".watch-note");
+      note.textContent = trouble;
+      note.classList.toggle("hidden", !trouble);
+      if (state && !trouble) {
+        card.querySelector(".chip.schedule").title = t("watching {n} folder(s) for changes", {
+          n: state.folders,
+        });
+      }
+    }
 
     const line = card.querySelector(".sync-progress");
     if (p.lastRun) {
@@ -1941,6 +2001,20 @@ async function confirmDeletes(pair, n, total) {
   return { ok, remember: !!extra };
 }
 
+// Something changed while a sync was running. It may have been the run
+// itself putting files on this computer — then this extra run finds nothing
+// to do, writes nothing, and the circle closes there — or it may have been
+// the person, and then this is the sync they are waiting for. Telling the
+// two apart is not possible from the outside, and guessing wrong in the
+// other direction would silently drop someone's work.
+async function runPendingWatch(name) {
+  if (!watchPending.delete(name)) return;
+  const pair = (await invoke("sync_pairs").catch(() => [])).find((x) => x.name === name);
+  if (pair && pair.schedule === "watch" && pair.initialized && !syncJobs.has(name)) {
+    await startSync(pair, false, false).catch(() => {});
+  }
+}
+
 // bisync of a real folder takes minutes; follow the job and keep the card
 // honest about what is happening.
 function followSync(name) {
@@ -2049,15 +2123,20 @@ function followSync(name) {
     }).catch(() => {});
     if (p.success) {
       say(t("Sync of {name} finished", { name }));
+      lastSyncFailure.delete(name);
     }
     if (!p.success) {
       showError(t('Sync of "{name}" failed: {error}', { name, error: detail }));
-      notify(
-        t("Monti: sync failed"),
-        t('"{name}" did not finish: {error}', { name, error: detail })
-      );
+      if (lastSyncFailure.get(name) !== detail) {
+        notify(
+          t("Monti: sync failed"),
+          t('"{name}" did not finish: {error}', { name, error: detail })
+        );
+      }
+      lastSyncFailure.set(name, detail);
     }
     await refreshPairs().catch(() => {});
+    await runPendingWatch(name);
   };
   setTimeout(tick, 1500);
 }
@@ -2146,6 +2225,7 @@ async function openPairDialog(pair = null) {
     $("pair-path").value = "";
   }
   $("pair-schedule").value = pair ? pair.schedule : "manual";
+  showWatchNote();
   $("pair-conflict").value = pair ? pair.conflictResolve : "newer";
   // "Stop asking for this pair" used to be a one-way door: ticked once in a
   // confirmation, never visible again, and every later run — including the
@@ -2155,6 +2235,11 @@ async function openPairDialog(pair = null) {
   pairExcludes = pair ? pair.excludes || [] : [];
   $("pair-folders-status").textContent = foldersSummary(pairExcludes);
   $("pair-dialog").showModal();
+}
+
+// The note under the schedule belongs to one option only.
+function showWatchNote() {
+  $("pair-watch-note").classList.toggle("hidden", $("pair-schedule").value !== "watch");
 }
 
 async function savePairFromDialog() {
@@ -2237,7 +2322,10 @@ async function syncOnStart() {
 // screen says so rather than implying a background service.
 function startSyncSchedules() {
   const due = new Map(); // name -> next run, ms
-  const period = { "15m": 15 * 60 * 1000, "1h": 60 * 60 * 1000 };
+  // A watched pair is on this list too: only the local side has events, so
+  // what someone changes in the cloud is found by this check and nothing
+  // else. The dialog says so in as many words.
+  const period = { "15m": 15 * 60 * 1000, "1h": 60 * 60 * 1000, watch: 15 * 60 * 1000 };
   setInterval(async () => {
     if (engineDown) return;
     let pairs;
@@ -3290,6 +3378,7 @@ async function boot() {
     );
     await syncOnStart();
     startSyncSchedules();
+    await armWatchers();
     if (!activityTimer) activityTimer = setInterval(pollActivity, 2000);
     if (!healthTimer) healthTimer = setInterval(healthTick, 5000);
     // Halved on purpose: checkReachable keeps its own ten-minute memory, so
@@ -3453,6 +3542,32 @@ window.addEventListener("DOMContentLoaded", () => {
       list.append(row);
     });
     $("drive-dialog").showModal();
+  });
+
+  $("pair-schedule").addEventListener("change", showWatchNote);
+
+  // Something under a watched folder changed. The backend has already waited
+  // out the quiet moment and will not say this more than twice a minute for
+  // the same pair, so there is nothing to debounce here.
+  listen("sync-dirty", async (e) => {
+    const name = String(e.payload || "");
+    if (!name || engineDown) return;
+    const pair = (await invoke("sync_pairs").catch(() => [])).find((x) => x.name === name);
+    if (!pair || pair.schedule !== "watch" || !pair.initialized) return;
+    if (syncJobs.has(name)) {
+      // Part of what the kernel just reported is this very run writing
+      // files; the rest may be a person's work. Sorted out when it ends.
+      watchPending.add(name);
+      return;
+    }
+    await startSync(pair, false, false).catch(() => {});
+  });
+
+  // The watch list was rebuilt; the cards may have something new to say.
+  listen("watch-status", (e) => {
+    const states = Array.isArray(e.payload) ? e.payload : [];
+    watchStates = new Map(states.map((st) => [st.name, st]));
+    refreshPairs().catch(() => {});
   });
 
   // Live progress for the engine download (first install and reinstall).

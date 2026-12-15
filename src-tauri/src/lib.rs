@@ -10,6 +10,7 @@ mod engine;
 mod places;
 mod render;
 mod sync;
+mod watch;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -4236,6 +4237,8 @@ pub fn run() {
             sync::sync_stop,
             sync::sync_conflicts,
             sync::sync_resolve,
+            watch::watch_sync_pairs,
+            watch::watch_status,
             clear_vfs_cache,
             list_cloud_dirs,
             pick_folder,
