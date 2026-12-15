@@ -102,6 +102,10 @@ pub struct Spec {
     pub fusermount: Option<PathBuf>,
     /// Absolute path of `mkdir`, when one was found.
     pub mkdir: Option<PathBuf>,
+    /// Written for somebody else's machine rather than this one: the paths
+    /// are `%h/…`, which systemd expands to the home directory of whoever
+    /// runs the unit, so the file needs no editing on arrival.
+    pub portable: bool,
     pub app_version: String,
 }
 
@@ -180,6 +184,24 @@ fn exec_word(arg: &str) -> String {
     }
 }
 
+/// The same, for a path in a unit written for another machine, where a
+/// leading `%h` has to reach systemd as a specifier instead of as two
+/// percent signs. Everything after it is escaped as usual.
+fn exec_path(arg: &str, portable: bool) -> String {
+    match portable.then(|| arg.strip_prefix("%h")).flatten() {
+        Some(rest) => {
+            let tail = exec_word(rest);
+            // exec_word quotes a word with a space in it; the quote has to
+            // open before the specifier, not after it.
+            match tail.strip_prefix('"') {
+                Some(inner) => format!("\"%h{inner}"),
+                None => format!("%h{tail}"),
+            }
+        }
+        None => exec_word(arg),
+    }
+}
+
 /// `%` is a specifier anywhere in a unit file, not only in ExecStart.
 fn unit_text_escape(text: &str) -> String {
     text.replace('%', "%%")
@@ -199,7 +221,7 @@ pub fn unit_text(spec: &Spec) -> String {
     let args = mount_args(spec);
     let exec = std::iter::once(spec.rclone.display().to_string())
         .chain(args)
-        .map(|a| exec_word(&a))
+        .map(|a| exec_path(&a, spec.portable))
         .collect::<Vec<_>>()
         .join(" ");
     let mut text = String::new();
@@ -211,16 +233,25 @@ pub fn unit_text(spec: &Spec) -> String {
         "# monti-drive: {}\n",
         spec.drive
     )));
-    text.push_str(
+    text.push_str(if spec.portable {
+        // Written for a machine Monti has never seen: nothing here will
+        // ever rewrite it, and saying otherwise would be a promise made on
+        // somebody else's computer.
+        "# Written on another computer and meant to be copied. Monti does not\n\
+         # manage this file: edit it as you like.\n\n"
+    } else {
         "# Monti rewrites this file when the drive's settings change, and deletes\n\
          # it when \"mount at login\" is turned off. To keep your own version, copy\n\
          # it under another name — Monti only ever touches files that start with\n\
-         # the line above.\n\n",
-    );
+         # the line above.\n\n"
+    });
     text.push_str("[Unit]\n");
     text.push_str(&unit_text_escape(&format!(
         "Description=Monti: mount {} at {}\n",
-        spec.drive, spec.mount_point
+        spec.drive,
+        // A line a person reads, so the home directory is written the way
+        // people write it rather than the way systemd spells it.
+        spec.mount_point.replacen("%h", "~", 1)
     )));
     text.push_str("Documentation=https://stektus.github.io/monti/\n");
     // A user manager has no network target to wait for, so ordering against
@@ -240,7 +271,7 @@ pub fn unit_text(spec: &Spec) -> String {
         text.push_str(&format!(
             "ExecStartPre=-{} -p {}\n",
             exec_word(&mkdir.display().to_string()),
-            exec_word(&spec.mount_point)
+            exec_path(&spec.mount_point, spec.portable)
         ));
     }
     text.push_str(&format!("ExecStart={exec}\n"));
@@ -248,7 +279,7 @@ pub fn unit_text(spec: &Spec) -> String {
         text.push_str(&format!(
             "ExecStopPost=-{} -uz {}\n",
             exec_word(&fuser.display().to_string()),
-            exec_word(&spec.mount_point)
+            exec_path(&spec.mount_point, spec.portable)
         ));
     }
     // rclone traps SIGTERM, unmounts, and exits 143 rather than letting the
@@ -261,6 +292,131 @@ pub fn unit_text(spec: &Spec) -> String {
     text.push_str("Restart=on-failure\nRestartSec=10\n");
     text.push_str("\n[Install]\nWantedBy=default.target\n");
     text
+}
+
+/// One argument as a shell would need it, for the line a person pastes
+/// into a terminal. Single quotes, because inside them a shell interprets
+/// nothing at all; a quote of its own is the one thing that has to be
+/// built out of pieces.
+fn shell_word(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:=~+@,".contains(c))
+    {
+        return arg.to_string();
+    }
+    format!("'{}'", arg.replace('\'', "'\\''"))
+}
+
+/// One argument of that command when it may start at the home directory.
+///
+/// A shell expands `~` only where nothing quotes it, so a folder with a
+/// space in it cannot use the tilde at all — there the home directory has
+/// to arrive as `"$HOME/…"`, which does expand inside double quotes.
+fn shell_arg(arg: &str) -> String {
+    let Some(rest) = arg.strip_prefix("%h") else {
+        return shell_word(arg);
+    };
+    let plain = format!("~{rest}");
+    if shell_word(&plain) == plain {
+        return plain;
+    }
+    let escaped: String = rest
+        .chars()
+        .flat_map(|c| {
+            let slash = matches!(c, '"' | '\\' | '$' | '`').then_some('\\');
+            slash.into_iter().chain(std::iter::once(c))
+        })
+        .collect();
+    format!("\"$HOME{escaped}\"")
+}
+
+/// Everything somebody needs to put this drive on another machine: what to
+/// do about the sign-in, the unit file, and the same mount as one command
+/// for a machine without systemd.
+///
+/// The sign-in is the part that cannot be exported, and the part people get
+/// wrong. rclone keeps tokens and passwords in its config in the clear, so
+/// the honest instruction is how to move that file safely, or how to not
+/// move it at all — and it is written here rather than left to a forum
+/// thread found an hour later.
+pub fn export_text(spec: &Spec) -> String {
+    let unit = unit_name(&spec.drive);
+    let home_path = |p: &str| p.replacen("%h", "~", 1);
+    let command = std::iter::once(spec.rclone.display().to_string())
+        .chain(mount_args(spec))
+        .map(|a| shell_arg(&a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let drive = &spec.drive;
+    let point = home_path(&spec.mount_point);
+    let mut out = String::new();
+    out.push_str(&format!(
+        "# \"{drive}\" on another machine — written by Monti {}\n\
+         #\n\
+         # Nothing in this text is a secret. The sign-in is not in it, and step 1\n\
+         # is how that gets there.\n\
+         #\n\
+         # 1. The sign-in. On that machine run\n\
+         #\n\
+         #        rclone config\n\
+         #\n\
+         #    and add the drive under the same name, \"{drive}\". A provider that\n\
+         #    signs in through a browser asks \"Use web browser to automatically\n\
+         #    authenticate?\" — answer n on a server, and rclone prints an\n\
+         #    `rclone authorize` command to run on a machine that has a browser;\n\
+         #    paste its answer back.\n\
+         #\n\
+         #    Or copy ~/.config/rclone/rclone.conf from this computer over ssh\n\
+         #    (scp, or rsync -e ssh) and chmod 600 it there. That file holds\n\
+         #    tokens and passwords in the clear: never paste it into a chat, an\n\
+         #    issue or a pastebin.\n\
+         #\n\
+         # 2. rclone itself. The unit below says\n\
+         #\n\
+         #        {}\n\
+         #\n\
+         #    which is where most distributions put it; `which rclone` on that\n\
+         #    machine says where yours is.\n\
+         #\n\
+         # 3. Save everything below this block as\n\
+         #\n\
+         #        ~/.config/systemd/user/{unit}\n\
+         #\n\
+         #    then\n\
+         #\n\
+         #        systemctl --user daemon-reload\n\
+         #        systemctl --user enable --now {unit}\n\
+         #\n\
+         # 4. A server has nobody logging in, and a user service stops when its\n\
+         #    last session ends. So the mount survives a logout and comes up at\n\
+         #    boot:\n\
+         #\n\
+         #        loginctl enable-linger \"$USER\"\n\
+         #\n\
+         # 5. Afterwards:\n\
+         #\n\
+         #        systemctl --user status {unit}\n\
+         #        journalctl --user -u {unit} -f\n\
+         #\n\
+         # The folder there will be\n\
+         #\n\
+         #        {point}\n\
+         #\n\
+         # and %h in the unit is the home directory of whoever runs it, so\n\
+         # nothing below needs editing by hand.\n\n",
+        spec.app_version,
+        spec.rclone.display(),
+    ));
+    out.push_str(&unit_text(spec));
+    out.push_str(&format!(
+        "\n# Without systemd — the same mount, one command, which stops when the\n\
+         # terminal does:\n\
+         #\n\
+         #     {command}\n"
+    ));
+    out
 }
 
 #[cfg(test)]
@@ -280,6 +436,7 @@ mod tests {
             excludes: vec![],
             fusermount: Some(PathBuf::from("/usr/bin/fusermount3")),
             mkdir: Some(PathBuf::from("/usr/bin/mkdir")),
+            portable: false,
             app_version: "0.9.21".into(),
         }
     }
@@ -337,6 +494,81 @@ mod tests {
         assert!(exec.contains("\"/home/me/100%% backup\""));
         // And the same path in the human-readable line, escaped too.
         assert!(text.contains("Description=Monti: mount GoogleDrive at /home/me/100%% backup"));
+    }
+
+    fn portable_spec() -> Spec {
+        let mut s = spec();
+        s.portable = true;
+        s.rclone = PathBuf::from("/usr/bin/rclone");
+        s.config = PathBuf::from("%h/.config/rclone/rclone.conf");
+        s.cache_dir = PathBuf::from("%h/.cache/rclone");
+        s.mount_point = "%h/CloudDrives/GoogleDrive".into();
+        s
+    }
+
+    /// The whole value of the export: the file arrives needing no edits,
+    /// because systemd fills the home directory in. Doubling the percent
+    /// sign here — right for every other `%` in the file — would turn the
+    /// specifier into the literal text "%h".
+    #[test]
+    fn a_unit_for_another_machine_keeps_its_home_specifier() {
+        let text = unit_text(&portable_spec());
+        let exec = text
+            .lines()
+            .find(|l| l.starts_with("ExecStart="))
+            .expect("ExecStart");
+        assert!(exec.contains("%h/CloudDrives/GoogleDrive"));
+        assert!(exec.contains("--config %h/.config/rclone/rclone.conf"));
+        assert!(!text.contains("%%h"));
+        // The line a person reads says it the way a person would.
+        assert!(text.contains("Description=Monti: mount GoogleDrive at ~/CloudDrives/GoogleDrive"));
+        // And nothing claims Monti looks after a file on another machine.
+        assert!(text.contains("Monti does not"));
+    }
+
+    /// A space still has to survive, and the quote has to open before the
+    /// specifier — `"%h/My Drive"`, not `%h"/My Drive"`.
+    #[test]
+    fn a_space_in_a_portable_path_quotes_the_whole_word() {
+        let mut s = portable_spec();
+        s.mount_point = "%h/Cloud Drives/Work".into();
+        let exec = unit_text(&s)
+            .lines()
+            .find(|l| l.starts_with("ExecStart="))
+            .expect("ExecStart")
+            .to_string();
+        assert!(exec.contains("\"%h/Cloud Drives/Work\""));
+    }
+
+    /// The export is a thing somebody follows step by step on a machine
+    /// they are logged into over ssh. Each step has to be there.
+    #[test]
+    fn the_export_says_how_to_get_the_sign_in_there_too() {
+        let text = export_text(&portable_spec());
+        assert!(text.contains("rclone config"));
+        assert!(text.contains("rclone authorize"));
+        // The one thing people get wrong, said plainly.
+        assert!(text.contains("never paste it into a chat"));
+        assert!(text.contains("~/.config/systemd/user/monti-GoogleDrive.service"));
+        assert!(text.contains("systemctl --user enable --now monti-GoogleDrive.service"));
+        assert!(text.contains("loginctl enable-linger"));
+        assert!(text.contains("journalctl --user -u monti-GoogleDrive.service -f"));
+        // The unit itself, and the same mount for a machine without systemd.
+        assert!(text.contains("[Service]"));
+        assert!(text.contains("/usr/bin/rclone mount GoogleDrive: ~/CloudDrives/GoogleDrive"));
+    }
+
+    /// A shell is not systemd: the quoting is its own, and a drive name
+    /// with a space must not become two arguments.
+    #[test]
+    fn the_one_line_command_quotes_for_a_shell() {
+        let mut s = portable_spec();
+        s.drive = "Work Drive".into();
+        s.fs = "Work Drive:".into();
+        s.mount_point = "%h/CloudDrives/Work Drive".into();
+        let text = export_text(&s);
+        assert!(text.contains("'Work Drive:' \"$HOME/CloudDrives/Work Drive\""));
+        assert!(text.contains("monti-Work\\x20Drive.service"));
     }
 
     /// A drive stopped on purpose must not look like a drive that broke.

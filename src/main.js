@@ -2738,6 +2738,22 @@ async function turnOffBootUnit(name) {
   await refreshRemotes();
 }
 
+// Everything needed to carry this drive to a server, as text to copy. The
+// building is done in Rust, where the mount options and the unit already
+// live; this only puts it on screen.
+async function showExport(name) {
+  const text = await invoke("export_mount", {
+    name,
+    mountPoint: prefFor(name).mountPoint || null,
+    vfs: vfsOptFor(name),
+    excludes: excludesFor(name),
+  });
+  $("export-title").textContent = t('Take "{name}" to another machine', { name });
+  $("export-text").value = text;
+  $("export-copy").textContent = t("Copy");
+  $("export-dialog").showModal();
+}
+
 // ---------- views ----------
 
 function switchView(view) {
@@ -4110,6 +4126,25 @@ window.addEventListener("DOMContentLoaded", () => {
       showError(String(e));
       await refreshDialogBoot(name);
     }
+  });
+
+  $("remote-export").addEventListener("click", async () => {
+    if (!dialogRemote) return;
+    showError("");
+    try {
+      await showExport(dialogRemote);
+    } catch (e) {
+      showError(String(e));
+    }
+  });
+
+  $("export-copy").addEventListener("click", () => {
+    const field = $("export-text");
+    field.select();
+    // Same as the problem report: the async clipboard API needs a secure
+    // origin, and the webview's tauri:// origin is not one.
+    const done = document.execCommand("copy");
+    $("export-copy").textContent = done ? t("Copied") : t("Press Ctrl+C");
   });
 
   $("remote-cache-clear").addEventListener("click", async () => {

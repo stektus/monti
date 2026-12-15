@@ -106,6 +106,12 @@ a way to use it without becoming an rclone expert. That is Monti.
   folder, cache limit and hidden folders Monti would use. The drive is there
   after a reboot whether or not anything starts it, and systemd puts the mount
   back if it dies. Turning it off stops the service and deletes the file.
+- **And the same drive on your server.** *Take this drive to another machine*
+  hands you that unit written for somewhere else — `%h` where the home
+  directory goes, so nothing needs editing — the same mount as one command for
+  a machine without systemd, and how to get the sign-in over there without
+  posting a token anywhere. Monti does nothing on that machine; it writes the
+  text and you carry it.
 
 ## Screenshots
 

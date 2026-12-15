@@ -957,9 +957,12 @@ dialog input.mono { font-size: 12px; }
 
 /* A log is not a sentence: it wants the width of a terminal, and the
    dialogs around it are sized for sentences. */
-#report-dialog { width: min(780px, 94vw); }
+#report-dialog,
+/* A unit file and a command line want the same width for the same reason. */
+#export-dialog { width: min(780px, 94vw); }
 
-#report-text {
+#report-text,
+#export-text {
   display: block;
   width: 100%;
   margin: 6px 0 14px;
@@ -977,7 +980,8 @@ dialog input.mono { font-size: 12px; }
   resize: vertical;
 }
 
-#report-text:focus-visible {
+#report-text:focus-visible,
+#export-text:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
   border-color: var(--accent);
 }

@@ -753,4 +753,12 @@ export default {
   "The service {unit} is stopped and its file deleted.": "Служба {unit} будет остановлена, а её файл удалён.",
   "The drive is unmounted now.": "Диск сейчас будет отключён.",
   "Mount it from its card, or tick “Mount automatically” to have Monti do it.": "Подключите его с карточки или отметьте «Подключать автоматически», чтобы это делала Monti.",
+
+  // Carrying a drive to a server: the row, the dialog, the text.
+  "Take this drive to another machine": "Перенести этот диск на другую машину",
+  "export.row": "Файл службы и команды для сервера или NAS — с той папкой и теми пределами, что выбраны здесь. Никуда ничего не отправляется.",
+  "Show…": "Показать…",
+  "On another machine": "На другой машине",
+  "export.note": "Скопируйте это на ту машину и выполните шаги. Входа здесь нет — шаг 1 говорит, как безопасно перенести и его. Сам текст по-английски: это файл и команды для терминала.",
+  "Take \"{name}\" to another machine": "Перенести «{name}» на другую машину",
 };

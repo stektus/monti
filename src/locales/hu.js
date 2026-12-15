@@ -749,4 +749,12 @@ export default {
   "The service {unit} is stopped and its file deleted.": "A(z) {unit} szolgáltatás leáll, a fájlja törlődik.",
   "The drive is unmounted now.": "A meghajtó most leválasztásra kerül.",
   "Mount it from its card, or tick “Mount automatically” to have Monti do it.": "Csatolja a kártyájáról, vagy jelölje be a „Csatolás automatikusan” lehetőséget, hogy a Monti tegye.",
+
+  // Carrying a drive to a server: the row, the dialog, the text.
+  "Take this drive to another machine": "A meghajtó átvitele másik gépre",
+  "export.row": "A szolgáltatásfájl és a parancsok egy szerverhez vagy NAS-hoz, az itt választott mappával és korlátokkal. Semmi nem kerül elküldésre.",
+  "Show…": "Mutasd…",
+  "On another machine": "Másik gépen",
+  "export.note": "Másolja át a másik gépre, és kövesse ott a lépéseket. Bejelentkezést nem tartalmaz — az 1. lépés mondja el, hogyan jut el oda biztonságosan. Maga a szöveg angol: fájl és parancsok a terminálhoz.",
+  "Take \"{name}\" to another machine": "A(z) „{name}” átvitele másik gépre",
 };

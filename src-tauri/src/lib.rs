@@ -3317,6 +3317,7 @@ async fn boot_spec(
         excludes,
         fusermount: tool_path(&["fusermount3", "fusermount"]),
         mkdir: tool_path(&["mkdir"]),
+        portable: false,
         app_version: app.package_info().version.to_string(),
     })
 }
@@ -3426,6 +3427,49 @@ async fn refresh_boot_unit(
     fs::write(&status.path, boot::unit_text(&spec)).map_err(|e| e.to_string())?;
     let _ = systemctl(&["daemon-reload"]);
     Ok(())
+}
+
+/// The same drive, written out for a machine Monti will never see.
+///
+/// The honest answer to "what about my server": not a second remote-control
+/// product, but the thing that was assembled here, in a form that can be
+/// carried there. Paths become `%h/…`, so the file fits whichever user
+/// runs it, and rclone is named at the place a distribution puts it rather
+/// than at the copy inside this app's data directory.
+///
+/// No secret of any kind is in the result. The sign-in cannot be exported —
+/// it is a token in rclone's config — and the text says how to get it there
+/// safely instead of pretending the problem is not there.
+#[tauri::command]
+async fn export_mount(
+    app: AppHandle,
+    state: State<'_, EngineState>,
+    name: String,
+    mount_point: Option<String>,
+    vfs: Option<Value>,
+    excludes: Option<Vec<String>>,
+) -> Result<String, String> {
+    let mut spec = boot_spec(&app, &state, &name, mount_point.clone(), vfs, excludes).await?;
+    spec.portable = true;
+    spec.rclone = PathBuf::from("/usr/bin/rclone");
+    spec.config = PathBuf::from("%h/.config/rclone/rclone.conf");
+    spec.cache_dir = PathBuf::from("%h/.cache/rclone");
+    // The folder on the other machine: the one chosen here if it sits in
+    // the home directory, because that is a choice worth carrying over, and
+    // the default beside the other drives otherwise. An absolute path
+    // somewhere else — /mnt/work — is left exactly as it is: on a server
+    // that is usually the point.
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    spec.mount_point = match Path::new(&spec.mount_point).strip_prefix(&home) {
+        Ok(rest) => format!("%h/{}", rest.display()),
+        Err(_) => spec.mount_point,
+    };
+    // Helpers are named where that machine keeps them, not where this one
+    // does; both lines tolerate being wrong, and /usr/bin is the common
+    // answer on the kind of machine this text is going to.
+    spec.fusermount = Some(PathBuf::from("/usr/bin/fusermount3"));
+    spec.mkdir = Some(PathBuf::from("/usr/bin/mkdir"));
+    Ok(boot::export_text(&spec))
 }
 
 /// Switch it off again: stop the service, forget it, delete the file.
@@ -4209,6 +4253,7 @@ pub fn run() {
             boot_status,
             boot_drives,
             install_boot_unit,
+            export_mount,
             refresh_boot_unit,
             remove_boot_unit,
             open_folder,

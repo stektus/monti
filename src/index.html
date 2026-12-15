@@ -775,6 +775,19 @@
           </div>
           <button class="btn" type="button" id="remote-boot-toggle">Turn on</button>
         </div>
+
+        <!-- Shown even where this machine has no systemd: the text is for
+             somebody else's machine, which may well have one. -->
+        <div class="cache-row" id="remote-export-row">
+          <div>
+            <div class="setting-name">Take this drive to another machine</div>
+            <div class="muted" data-i18n="export.row">
+              The service file and the commands for a server or a NAS, with the
+              folder and limits you chose here. Nothing is sent anywhere.
+            </div>
+          </div>
+          <button class="btn" type="button" id="remote-export">Show…</button>
+        </div>
         <label class="check-row">
           <input type="checkbox" id="remote-readonly" />
           <span>Read-only <span class="muted">(protect files from changes)</span></span>
@@ -961,6 +974,24 @@
           <span class="spacer"></span>
           <button class="btn" type="button" id="link-copy">Copy</button>
           <button class="btn primary" type="submit" id="link-close">Done</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- ============ A DRIVE ON ANOTHER MACHINE ============ -->
+    <dialog id="export-dialog">
+      <form method="dialog" id="export-form">
+        <h2 id="export-title">On another machine</h2>
+        <p class="muted" data-i18n="export.note">
+          Copy this across and follow it there. It carries no sign-in — step 1
+          is how that gets there safely. The text itself is English: it is a
+          file and commands for a terminal.
+        </p>
+        <textarea id="export-text" class="mono" readonly rows="18"></textarea>
+        <div class="dialog-actions">
+          <span class="spacer"></span>
+          <button class="btn" type="button" id="export-copy">Copy</button>
+          <button class="btn primary" type="submit">Done</button>
         </div>
       </form>
     </dialog>
