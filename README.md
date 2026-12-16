@@ -229,6 +229,15 @@ Prefer packages? Grab them from the
 The AppImage carries its own copy of the desktop libraries, which is why it is
 larger; the packages use the ones your system already has.
 
+The AppImage also carries update information and is published with a
+`.AppImage.zsync` file beside it, so an AppImage manager — AppImageUpdate,
+AppImageLauncher, AM/AppMan — recognises which application it is holding,
+notices a new release and downloads only the blocks that changed, a few
+megabytes instead of eighty. A release marked as a pre-release is skipped,
+which is how a version that turned out to be broken is taken out of
+everyone's updater. Monti itself never looks for updates: nothing leaves your
+machine unless you ask it to.
+
 **On Arch, Manjaro or EndeavourOS** you can have a real pacman package instead:
 
 ```bash

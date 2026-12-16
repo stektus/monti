@@ -27,9 +27,14 @@ jobs:
         include:
           - runner: ubuntu-22.04
             arch: x86_64
+            # What the bundler calls this architecture in a file name, which
+            # is not what the kernel calls it: the update information below
+            # has to match the published file, character for character.
+            appimage_suffix: amd64
             appimagetool_sha: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
           - runner: ubuntu-22.04-arm
             arch: aarch64
+            appimage_suffix: aarch64
             appimagetool_sha: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
     runs-on: ${{ matrix.runner }}
     steps:
@@ -183,11 +188,23 @@ jobs:
       # (wayland 1.20) is why Mesa's EGL failed and the window turned white
       # in v0.4.3 and v0.4.4. The list is vendored, so a build cannot change
       # meaning because someone edited a file upstream.
-      - name: Unbundle host libraries from the AppImage
+      # The image is taken apart and put back together here for two reasons.
+      #
+      # One, the libraries above. Two, an AppImage that nothing can update:
+      # the bundler ships it with an empty .upd_info section and a desktop
+      # entry that says nothing about which application this is, so an
+      # AppImage manager holding the file has no way to learn that a newer
+      # release exists. appimagetool writes both when it is given update
+      # information — and, because zsyncmake rides inside it, also the .zsync
+      # file that lets AppImageUpdate fetch only the blocks that changed
+      # instead of eighty megabytes. Both were measured on v0.9.21 before
+      # this was written.
+      - name: Unbundle host libraries and make the AppImage updatable
         run: |
           set -euo pipefail
           list=$PWD/.github/appimage-host-libs.txt
           grep -vE '^\s*#|^\s*$' "$list" | sort -u > /tmp/host-libs
+          version=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
           cd src-tauri/target/release/bundle/appimage
           img=$(ls ./*.AppImage | head -1)
           curl -fsSL -o /tmp/appimagetool \
@@ -203,8 +220,26 @@ jobs:
               rm -f "squashfs-root/usr/lib/$lib"
             fi
           done < /tmp/host-libs
-          rm -f "$img"
-          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=${{ matrix.arch }} /tmp/appimagetool squashfs-root "$img"
+          # Who this is and which version it is, for managers that read the
+          # desktop entry (AppImageLauncher, AM/AppMan). The version comes
+          # from the same file the tag is checked against, so it cannot drift.
+          desktop=$(ls squashfs-root/*.desktop | head -1)
+          cat >> "$desktop" <<DESKTOP
+          X-AppImage-Name=Monti
+          X-AppImage-Version=$version
+          X-AppImage-Arch=${{ matrix.arch }}
+          X-AppImage-Homepage=https://github.com/stektus/monti
+          X-AppImage-UpdateURL=https://github.com/stektus/monti/releases/latest
+          DESKTOP
+          cat "$desktop"
+          # Where the next version will be, for AppImageUpdate. "latest" is a
+          # GitHub release that is neither a draft nor a pre-release — which
+          # is exactly how a release that turned out to be broken is marked
+          # here, so marking one also takes it out of everyone's updater.
+          upd="gh-releases-zsync|stektus|monti|latest|Monti_*_${{ matrix.appimage_suffix }}.AppImage.zsync"
+          rm -f "$img" ./*.zsync
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=${{ matrix.arch }} \
+            /tmp/appimagetool -u "$upd" squashfs-root "$img"
           rm -rf squashfs-root
           # Guard: none of them may survive into the shipped image.
           "$img" --appimage-extract > /dev/null
@@ -213,8 +248,26 @@ jobs:
             echo "::error::host libraries are still bundled: $left"
             exit 1
           fi
+          grep -qx "X-AppImage-Version=$version" squashfs-root/*.desktop || {
+            echo "::error::the desktop entry inside the image has no version"
+            exit 1
+          }
           rm -rf squashfs-root
-          ls -l "$img"
+          # zsyncmake writes next to the working directory, not next to the
+          # output file; both are this directory, but say so out loud rather
+          # than discover it missing on the release page. The name has to
+          # match the pattern embedded above, or an updater looks for a file
+          # that is not there.
+          zsync="$img.zsync"
+          if [ ! -s "$zsync" ]; then
+            echo "::error::appimagetool produced no zsync file for $img"
+            exit 1
+          fi
+          case "$(basename "$zsync")" in
+            Monti_*_${{ matrix.appimage_suffix }}.AppImage.zsync) ;;
+            *) echo "::error::$zsync does not match the embedded update information"; exit 1 ;;
+          esac
+          ls -l "$img" "$zsync"
 
       # A build that starts and draws nothing looks identical to a good one
       # from here, so check the pixels — on distributions other than the one
@@ -246,6 +299,7 @@ jobs:
           name: bundles-${{ matrix.arch }}
           path: |
             src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage.zsync
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
           if-no-files-found: error
@@ -284,8 +338,17 @@ jobs:
           find . -mindepth 2 -type f -exec mv -t . {} +
           find . -mindepth 1 -type d -empty -delete
           ls -l
-          sha256sum ./*.AppImage ./*.deb ./*.rpm | sed 's|\./||' > SHA256SUMS
+          # The .zsync files are listed too. Nothing verifies them against
+          # this — AppImageUpdate checks the blocks it fetches against the
+          # digest inside the .zsync itself — but a file published here
+          # without a checksum next to it invites the question why.
+          sha256sum ./*.AppImage ./*.zsync ./*.deb ./*.rpm | sed 's|\./||' > SHA256SUMS
           cat SHA256SUMS
+          # An updater that cannot find the file named in the image gives up
+          # silently, so make a missing one fail here instead.
+          for suffix in amd64 aarch64; do
+            ls Monti_*_$suffix.AppImage.zsync > /dev/null
+          done
 
       # Before the files go anywhere. The attestation is keyed by the file's
       # digest, so it holds for the copy on the release page and for any copy
@@ -333,6 +396,13 @@ jobs:
           | `.deb` | Debian, Ubuntu, Mint, … |
           | `.rpm` | Fedora, openSUSE, … |
 
+          The AppImage carries update information, so an AppImage manager
+          (AppImageUpdate, AppImageLauncher, AM/AppMan) finds the next
+          version by itself and fetches only the blocks that changed — the
+          `.AppImage.zsync` files on this page are what it reads. Nothing
+          phones home on its own; the file is only consulted when you or
+          your manager asks for an update.
+
           `amd64`/`x86_64` files are for ordinary PCs, `aarch64`/`arm64` for
           ARM machines. FUSE3 is required at runtime (preinstalled on most
           desktop distros). `SHA256SUMS` lists checksums for every package;
@@ -359,7 +429,7 @@ jobs:
           gh release create "$TAG" \
             --title "Monti $TAG" \
             --notes-file /tmp/notes.md \
-            *.AppImage *.deb *.rpm SHA256SUMS
+            *.AppImage *.AppImage.zsync *.deb *.rpm SHA256SUMS
 
       # Releases are kept. Deleting the previous one breaks every link that
       # points at it — a bug report saying "0.6.0 does this", a PKGBUILD
