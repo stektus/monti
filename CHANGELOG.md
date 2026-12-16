@@ -2,6 +2,45 @@
 
 Notable changes per release. Dates are the release date.
 
+## v0.9.22 — 2026-12-16
+
+- **A synced folder can keep up with you instead of with a clock.** A sync
+  pair can now be set to run "as soon as something changes": the folder on
+  this computer is watched, and saving a file starts the sync a few seconds
+  later instead of at the next scheduled run. This is rclone's oldest open
+  wish — asked for since 2015, still the most requested — and the official
+  rclone GUI answers it by looking at the folder once a minute. Only the
+  side on this computer can be watched: rclone's change notifications
+  belong to a mounted drive's VFS and a sync pair has no mount, so the
+  dialog says plainly that what changes in the cloud is found by the check
+  every 15 minutes, which a watched pair keeps running.
+- **Watching costs nothing while nothing happens.** A pair is never started
+  more than twice a minute, a change arriving mid-run is acted on after it,
+  and the scratch files editors leave behind (`4913`, `.swp`,
+  `.goutputstream-*`) are not a reason to sync. A sync writes into the very
+  folder it watches, so its own downloads come back as changes — the run
+  they provoke transfers nothing and ends quietly, which is what the
+  measurement shows: changing both sides at once costs exactly one extra
+  run and then silence. A pair whose folder is not on this computer right
+  now says so on its card instead of failing over and over.
+- **The AppImage can be updated by an AppImage manager.** It now carries
+  update information and is published with a `.AppImage.zsync` file beside
+  it, so AppImageUpdate, AppImageLauncher or AM/AppMan recognise which
+  application and which version they are holding, notice a new release and
+  download only the blocks that changed — a few megabytes instead of
+  eighty. A release marked as a pre-release, which is how a version that
+  turned out to be broken is flagged here, is skipped. Monti itself still
+  never looks for updates: nothing leaves your machine unless you ask.
+  Asked for in [#5](https://github.com/stektus/monti/issues/5).
+- **A sync failing for the same reason twice stops repeating itself.** A
+  watched pair can try again twice a minute, so an outage used to arrive as
+  a hundred identical desktop notifications.
+- **A synced pair is no longer mistaken for a drive.** The ten-minute
+  reachability check looked for drive cards across the whole window, and a
+  sync pair's card is built from the same parts — so Monti asked the engine
+  to look up a drive named after the pair, and then wrote "mounted" over
+  that pair's "ready".
+
 ## v0.9.21 — 2026-12-15
 
 - **A drive can mount itself at login, without Monti.** Monti's own
