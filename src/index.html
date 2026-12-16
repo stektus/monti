@@ -634,7 +634,11 @@
         </div>
 
         <details id="add-advanced">
-          <summary>Use my own API key <span class="chip rec">recommended for Google Drive</span></summary>
+          <!-- Both the chip and the guide below it are filled in for the
+               service that is actually selected: what Google Drive needs is
+               not what Dropbox needs, and a recommendation about somebody
+               else's cloud is noise at best. -->
+          <summary>Use my own API key <span class="chip rec" id="key-chip"></span></summary>
           <div class="key-help muted" id="key-help-drive">
             <p>
               Google is retiring the shared key all rclone apps use — your own
@@ -654,6 +658,14 @@
               app” — that's expected for a personal key: click
               <b>Advanced&nbsp;→ Go&nbsp;to&nbsp;… (unsafe)</b> and continue.
             </p>
+          </div>
+          <!-- Every other service that signs in through the browser. Its two
+               sentences are written from JavaScript because the name of the
+               service and the page to read about it both change with the
+               selection. -->
+          <div class="key-help muted hidden" id="key-help-other">
+            <p id="key-other-why"></p>
+            <p><a id="key-other-link" class="ext" href="https://rclone.org/"></a></p>
           </div>
           <label>
             Client ID

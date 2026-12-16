@@ -35,6 +35,20 @@ const PROVIDER_LABELS = {
 // entirely from form fields.
 const OAUTH_PROVIDERS = new Set(["drive", "dropbox", "onedrive", "box", "pcloud", "yandex"]);
 
+// Where rclone explains how to get a key of your own, per service. Google
+// Drive is absent on purpose: Monti walks that one itself, because Google
+// is retiring the shared key and the walk has six steps. For the rest the
+// shared key still works, so the honest answer is a link, not a lecture.
+// Dropbox, OneDrive and Box have a section about it; pCloud and Yandex have
+// only the option itself, which is the page that tells you what it is.
+const OWN_KEY_DOCS = {
+  dropbox: "https://rclone.org/dropbox/#get-your-own-dropbox-app-id",
+  onedrive: "https://rclone.org/onedrive/#getting-your-own-client-id-and-key",
+  box: "https://rclone.org/box/#get-your-own-box-app-id",
+  pcloud: "https://rclone.org/pcloud/#pcloud-client-id",
+  yandex: "https://rclone.org/yandex/#yandex-client-id",
+};
+
 // Which box of the Add-cloud form holds which rclone option. Used to fill
 // the form back in when the sign-in of an existing drive is being changed —
 // only the halves that are not secrets ever arrive to be filled.
@@ -3411,6 +3425,10 @@ window.addEventListener("DOMContentLoaded", () => {
   // language; the static markup is handled inside setLang().
   onLangChange(() => {
     if (lastEngine) setEngine(...lastEngine);
+    // The Add-cloud dialog writes its own key chip and help, so a language
+    // change has to ask it again rather than leave the previous language
+    // sitting in the two places setLang() cannot reach.
+    updateAddForm();
     refreshRemotes().catch(() => {});
     refreshPairs().catch(() => {});
     refreshCacheInfo().catch(() => {});
@@ -4017,6 +4035,26 @@ window.addEventListener("DOMContentLoaded", () => {
     $("add-oauth-hint").classList.toggle("hidden", !oauth);
     // The step-by-step key guide is written for Google Drive.
     $("key-help-drive").classList.toggle("hidden", p !== "drive");
+    // What the chip and the help say has to be about the service in the
+    // box above them. "Recommended for Google Drive" sitting over the
+    // Dropbox form reads as advice about Dropbox, and it is not: for
+    // Dropbox the shared key is fine until the day it is rate-limited.
+    const other = oauth && p !== "drive";
+    const service = t(PROVIDER_LABELS[p] || p);
+    $("key-help-other").classList.toggle("hidden", !other);
+    $("key-chip").classList.toggle("hidden", !oauth);
+    $("key-chip").textContent = other
+      ? t("optional")
+      : t("recommended for Google Drive");
+    if (other) {
+      $("key-other-why").textContent = t(
+        "Monti signs you in with the key rclone ships, and every rclone user shares it. A key of your own is worth the trouble when {service} starts refusing or slowing down transfers.",
+        { service }
+      );
+      const link = $("key-other-link");
+      link.href = OWN_KEY_DOCS[p] || "https://rclone.org/";
+      link.textContent = t("How to get your own key for {service}", { service });
+    }
     document
       .querySelectorAll(".params")
       .forEach((d) => d.classList.toggle("hidden", d.id !== `params-${p}`));

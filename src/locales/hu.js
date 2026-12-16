@@ -167,6 +167,10 @@ export default {
     "A jelszót felírtam egy biztonságos helyre",
   "Use my own API key": "Saját API-kulcs használata",
   "recommended for Google Drive": "Google Drive-hoz ajánlott",
+  optional: "nem kötelező",
+  "Monti signs you in with the key rclone ships, and every rclone user shares it. A key of your own is worth the trouble when {service} starts refusing or slowing down transfers.":
+    "A Monti azzal a kulccsal jelentkezik be, amely az rclone-nal érkezik, és amelyen minden rclone-felhasználó osztozik. Saját kulcsot akkor érdemes készíteni, ha a(z) {service} elkezdi megtagadni vagy lassítani az átvitelt.",
+  "How to get your own key for {service}": "Hogyan készíthet saját kulcsot a(z) {service} szolgáltatáshoz",
   "Google is retiring the shared key all rclone apps use — your own free key avoids that and removes speed limits. Takes ~5 minutes, one time:":
     "A Google megszünteti a közös kulcsot, amelyet minden rclone-alkalmazás használ — a saját ingyenes kulcs elkerüli ezt, és megszünteti a sebességkorlátokat. Kb. 5 percet vesz igénybe, egyszer:",
   "Copy the Client ID and Client secret below.":

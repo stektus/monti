@@ -166,6 +166,10 @@ export default {
     "Я записал пароль в надёжном месте",
   "Use my own API key": "Использовать свой ключ API",
   "recommended for Google Drive": "рекомендуется для Google Drive",
+  optional: "по желанию",
+  "Monti signs you in with the key rclone ships, and every rclone user shares it. A key of your own is worth the trouble when {service} starts refusing or slowing down transfers.":
+    "Monti входит общим ключом, который поставляется с rclone и которым пользуются все. Свой ключ стоит заводить тогда, когда {service} начинает отказывать или замедлять передачу.",
+  "How to get your own key for {service}": "Как завести свой ключ для {service}",
   "Google is retiring the shared key all rclone apps use — your own free key avoids that and removes speed limits. Takes ~5 minutes, one time:":
     "Google сворачивает общий ключ, которым пользуются все программы на rclone; свой бесплатный ключ избавляет от этого и снимает ограничения скорости. Около 5 минут, один раз:",
   "Copy the Client ID and Client secret below.":
